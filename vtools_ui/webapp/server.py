@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlsplit
 from vtools_ui import __version__
 from vtools_ui.process_environment import external_dll_search_path
 
-from .catalog import ROOT, public_catalog
+from .catalog import public_catalog
 from .core import (
     IMAGE_SUFFIXES, TEXT_SUFFIXES, STATE_DIR, clear_history, environments, flatten_config, history, list_results,
     load_config, parse_yaml, patch_config, preview_text, project_path, read_settings,
@@ -133,11 +133,8 @@ class ApiHandler(BaseHTTPRequestHandler):
             self._json({"state": self.server.manager.state()})
         elif path == "/api/runs/events":
             run_id = self._first(query, "id")
-            current = self.server.manager.state()
-            if not current or current["id"] != run_id:
-                raise ValueError("任务不存在")
             cursor = max(0, int(self._first(query, "cursor", "0")))
-            events, done = self.server.manager.events_after(cursor)
+            events, done = self.server.manager.events_after(cursor, run_id=run_id)
             self._json({"events": events, "cursor": cursor + len(events), "done": done})
         elif path == "/api/results":
             raw = self._first(query, "root", str(self.server.results_root))

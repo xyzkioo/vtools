@@ -204,13 +204,11 @@ def _mode_entry(
             "predictions": None,
         }
 
-    weights = section.get("weights")
-    if weights_override:
-        weights = weights_override
+    weights = weights_override or section.get("weights")
     adapter = section.get("adapter")
     if (weights is None or not str(weights).strip()) and not predictions_override:
         raise ValueError("custom_adapter 模式必须在 custom_adapter.weights 中填写模型权重路径")
-    if adapter is None or not str(adapter).strip():
+    if (adapter is None or not str(adapter).strip()) and not predictions_override:
         raise ValueError("custom_adapter 模式必须在 custom_adapter.adapter 中填写 adapter.py 或模块名")
     return {
         "name": section.get("name", "custom_adapter"),
@@ -298,18 +296,9 @@ def _run_one_model(
     model_dir = run_dir / model_name
     model_dir.mkdir(parents=True, exist_ok=True)
 
-    # Named input modes explicitly control the prediction source.
-    if cli_args.predictions is not None:
-        prediction_value = str(cli_args.predictions)
-    elif model_entry.get("mode") in {"ultralytics_model", "custom_adapter"}:
-        prediction_value = None
-    else:
-        prediction_value = model_entry.get("predictions")
-    prediction_path = _resolve(prediction_value, project_root)
+    prediction_path = cli_args.predictions or _resolve(model_entry.get("predictions"), project_root)
     if prediction_path is None:
-        from model_diagnostics.diagnostics.modules import resolve_modules
-        generation_enabled = bool(resolve_modules(settings, only=cli_args.only, enable=cli_args.enable, disable=cli_args.disable).get("predict.generate", False))
-        if not generation_enabled:
+        if not settings["modules"]["predict.generate"]:
             raise ValueError("没有现成 predictions 文件时，必须显式启用 modules.predict.generate")
         prediction_path = model_dir / "raw_data" / "predictions_adapter.json"
         gt_dataset = engine.load_ground_truth(gt_path, gt_format, images_dir, split=split, base_dir=project_root)
@@ -330,8 +319,10 @@ def _run_one_model(
         "--pred-format", pred_format,
         "--split", split,
     ]
-    if raw_path is not None:
-        if not raw_path.exists():
+    if settings["modules"]["diagnostics.stage_comparison"]:
+        if raw_path is None:
+            raise ValueError("阶段对比需要填写 dataset.raw_predictions")
+        if not raw_path.is_file():
             raise FileNotFoundError(f"找不到 raw_predictions 文件：{raw_path}")
         argv.extend(["--raw-pred", str(raw_path)])
     if images_dir is not None:
@@ -393,73 +384,54 @@ def main() -> int:
         ))
         return 0
     config_path = cli_args.config.expanduser().resolve()
-    settings = _read_run_config(config_path)
+    settings = dict(_read_run_config(config_path))
     if "models" in settings:
         raise ValueError("已移除旧版配置字段 models；请使用一个命名 mode")
     dataset_settings = _mapping(settings.get("dataset"), "dataset")
     if "predictions" in dataset_settings:
         raise ValueError("已移除旧版配置字段 dataset.predictions；请使用 predictions_file.predictions")
-    if cli_args.predictions is not None and str(settings.get("mode", "")).strip().lower() in {"predictions_file", "a"}:
-        predictions_file = dict(settings.get("predictions_file") or {})
-        predictions_file["predictions"] = str(cli_args.predictions.expanduser().resolve())
-        settings = dict(settings)
-        settings["predictions_file"] = predictions_file
-    project_root = _project_root(settings, config_path.parent)
-    input_paths = tuple(
-        path for path in (
-            cli_args.data,
-            cli_args.weights,
-            _resolve(dataset_settings.get("data"), project_root),
-            _resolve(_mapping(settings.get("ultralytics_model"), "ultralytics_model").get("weights"), project_root),
-        ) if path is not None
+    from model_diagnostics.diagnostics.modules import resolve_modules
+    selected_modules = resolve_modules(settings, only=cli_args.only, enable=cli_args.enable, disable=cli_args.disable)
+    if not any(selected_modules.values()):
+        print("[跳过] 未启用诊断模块")
+        return 0
+    for key in ("predictions", "weights", "data"):
+        value = getattr(cli_args, key)
+        if value is not None:
+            setattr(cli_args, key, value.expanduser().resolve())
+    if cli_args.data:
+        dataset_settings = {**dataset_settings, "data": str(cli_args.data)}
+        settings["dataset"] = dataset_settings
+    if cli_args.predictions and str(settings.get("mode", "")).strip().lower() == "predictions_file":
+        section = _mapping(settings.get("predictions_file"), "predictions_file")
+        settings["predictions_file"] = {**section, "predictions": str(cli_args.predictions)}
+    model_entry = _mode_entry(
+        settings, weights_override=cli_args.weights, predictions_override=cli_args.predictions is not None,
     )
+    if cli_args.weights and model_entry["mode"] == "predictions_file":
+        raise ValueError("predictions_file 模式使用已有预测文件，不能传 --weights；请使用 --predictions")
+    project_root = _project_root(settings, config_path.parent)
+    input_paths = tuple(path for path in (
+        _resolve(dataset_settings.get("data"), project_root),
+        _resolve(model_entry.get("weights"), project_root),
+    ) if path is not None)
     _add_python_paths(settings, project_root, input_paths)
 
-    selected_mode = _mode_entry(
-        settings,
-        weights_override=cli_args.weights,
-        predictions_override=cli_args.predictions is not None,
-    )
-    models: list[Mapping[str, Any]] = [selected_mode]
-
-    if cli_args.weights:
-        if any(str(model.get("mode", "")).lower() == "predictions_file" for model in models):
-            raise ValueError("predictions_file 模式使用已有预测文件，不能传 --weights；请使用 --predictions")
-        models = [{**dict(model), "weights": str(cli_args.weights)} for model in models]
-
-    if cli_args.data:
-        # Keep model and dataset inputs independent. An absolute --data path
-        # is especially useful when the YAML file lives outside this repo.
-        settings = dict(settings)
-        dataset = dict(_mapping(settings.get("dataset"), "dataset"))
-        dataset["data"] = str(cli_args.data)
-        settings["dataset"] = dataset
-
     if cli_args.device:
-        settings = dict(settings)
         benchmark = dict(_mapping(settings.get("benchmark"), "benchmark"))
         benchmark["device"] = cli_args.device
         settings["benchmark"] = benchmark
 
-    from model_diagnostics.diagnostics.modules import resolve_modules
-    selected_modules = resolve_modules(settings, only=cli_args.only, enable=cli_args.enable, disable=cli_args.disable)
-    settings = dict(settings)
     settings["modules"] = selected_modules
     settings["cli_overrides"] = {
         "only": list(cli_args.only or []),
         "enable": list(cli_args.enable or []),
         "disable": list(cli_args.disable or []),
-        "predictions": str(cli_args.predictions.expanduser().resolve()) if cli_args.predictions is not None else "",
-        "weights": str(cli_args.weights.expanduser().resolve()) if cli_args.weights is not None else "",
-        "data": str(cli_args.data.expanduser().resolve()) if cli_args.data is not None else "",
+        "predictions": str(cli_args.predictions or ""),
+        "weights": str(cli_args.weights or ""),
+        "data": str(cli_args.data or ""),
         "device": cli_args.device or "",
     }
-    if (
-        any(model.get("mode") in {"ultralytics_model", "custom_adapter"} for model in models)
-        and cli_args.predictions is None
-        and not any(model.get("weights") for model in models)
-    ):
-        raise ValueError("模型模式没有权重；请填写对应 mode 节的 weights 或使用 --weights/--predictions")
 
     if cli_args.run_dir is not None:
         run_dir = cli_args.run_dir.expanduser().resolve()
@@ -468,38 +440,29 @@ def main() -> int:
         run_dir.mkdir(parents=True, exist_ok=False)
     else:
         run_dir = _next_run_dir(settings, project_root)
-    failures: list[str] = []
-    completed: list[Path] = []
-    for index, model_entry in enumerate(models):
-        name = _safe_name(model_entry.get("name"), f"model_{index + 1}")
-        try:
-            completed.append(_run_one_model(settings, model_entry, run_dir, project_root, config_path, cli_args))
-            print(f"模型 {name} 完成：{completed[-1]}")
-        except Exception as exc:  # keep other enabled models running
-            failures.append(f"{name}: {type(exc).__name__}: {exc}")
-            failed_dir = run_dir / name
-            if failed_dir.exists():
-                info_path = failed_dir / "run_info.json"
+    name = _safe_name(model_entry.get("name"), "model")
+    try:
+        output = _run_one_model(settings, model_entry, run_dir, project_root, config_path, cli_args)
+    except Exception as exc:  # Preserve failure details in the run directory.
+        error = f"{name}: {type(exc).__name__}: {exc}"
+        info_path = run_dir / name / "run_info.json"
+        if info_path.parent.is_dir():
+            try:
+                info = json.loads(info_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
                 info = {}
-                if info_path.exists():
-                    try:
-                        info = json.loads(info_path.read_text(encoding="utf-8"))
-                    except (OSError, json.JSONDecodeError):
-                        info = {}
-                info.update({"status": "failed", "error": failures[-1], "mode": str(model_entry.get("mode", ""))})
-                info_path.write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
-            print(f"模型 {name} 失败：{failures[-1]}", file=sys.stderr)
-
-    print(f"本次运行目录：{run_dir.resolve()}")
-    if failures:
-        (run_dir / "errors.txt").write_text("\n".join(failures) + "\n", encoding="utf-8")
+            info.update({"status": "failed", "error": error, "mode": model_entry["mode"]})
+            info_path.write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
+        (run_dir / "errors.txt").write_text(error + "\n", encoding="utf-8")
+        print(f"模型 {name} 失败：{error}\n本次运行目录：{run_dir}", file=sys.stderr)
         return 1
+    print(f"模型 {name} 完成：{output}\n本次运行目录：{run_dir}")
     return 0
 
 
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
-    except (ValueError, RuntimeError, TypeError, FileNotFoundError, ImportError) as exc:
+    except (ValueError, RuntimeError, TypeError, OSError, ImportError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         raise SystemExit(2)

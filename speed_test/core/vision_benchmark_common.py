@@ -33,6 +33,7 @@ import numpy as np
 import torch
 from torch import nn
 
+from vtools_runtime import resolve_device as resolve_device
 from vtools_runtime.input_bundle import InputBundle
 
 try:
@@ -68,25 +69,6 @@ class BenchmarkConfig:
     @property
     def image_size(self) -> tuple[int, int]:
         return self.height, self.width
-
-
-def resolve_device(value: str) -> torch.device:
-    """解析 ``auto``、``cuda:0``、``0``、``cpu`` 等设备写法。"""
-    value = str(value).strip().lower()
-    if value == "auto":
-        return torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
-    if value.isdigit():
-        value = f"cuda:{value}"
-    device = torch.device(value)
-    if device.type == "cuda" and not torch.cuda.is_available():
-        raise RuntimeError("请求了 CUDA，但当前 PyTorch 没有可用的 CUDA 设备")
-    if device.type == "cuda":
-        index = 0 if device.index is None else device.index
-        if index >= torch.cuda.device_count():
-            raise RuntimeError(
-                f"CUDA 设备 {index} 不存在；当前设备数为 {torch.cuda.device_count()}"
-            )
-    return device
 
 
 def normalize_precision(value: str) -> str:

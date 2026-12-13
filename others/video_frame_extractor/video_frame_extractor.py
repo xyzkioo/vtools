@@ -16,7 +16,7 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Iterable
 
 VIDEO_EXTENSIONS = {".mp4", ".avi", ".mov", ".mkv", ".flv", ".wmv", ".webm", ".m4v", ".ts"}
 
@@ -97,37 +97,28 @@ def extract_video(
         raise RuntimeError("未安装 OpenCV，请运行：python -m pip install opencv-python") from exc
 
     capture = cv2.VideoCapture(str(video))
-    if not capture.isOpened():
-        capture.release()
-        raise ValueError(f"无法打开视频，可能格式不受支持或文件损坏：{video}")
-
-    fps = float(capture.get(cv2.CAP_PROP_FPS) or 0.0)
-    total_frames = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-    if not overwrite and total_frames > 0:
-        last_frame = total_frames - 1 if end_frame is None else min(end_frame, total_frames - 1)
-        collisions = [
-            output_dir / f"frame_{index:08d}{extension}"
-            for index in range(start_frame, last_frame + 1, every_n)
-            if (output_dir / f"frame_{index:08d}{extension}").exists()
-        ]
-        if collisions:
-            capture.release()
-            raise FileExistsError(f"输出文件已存在（可加 --overwrite 覆盖）：{collisions[0]}")
     saved = 0
     frame_index = 0
     try:
+        if not capture.isOpened():
+            raise ValueError(f"无法打开视频，可能格式不受支持或文件损坏：{video}")
+        fps = float(capture.get(cv2.CAP_PROP_FPS) or 0.0)
+        total_frames = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        if not overwrite and total_frames > 0 and output_dir.is_dir():
+            last_frame = total_frames - 1 if end_frame is None else min(end_frame, total_frames - 1)
+            for index in range(start_frame, last_frame + 1, every_n):
+                target = output_dir / f"frame_{index:08d}{extension}"
+                if target.exists():
+                    raise FileExistsError(f"输出文件已存在（可加 --overwrite 覆盖）：{target}")
         output_dir.mkdir(parents=True, exist_ok=True)
         while True:
             ok, frame = capture.read()
             if not ok:
                 break
             if frame_index >= start_frame and (frame_index - start_frame) % every_n == 0:
-                if end_frame is not None and frame_index > end_frame:
-                    break
                 output_path = output_dir / f"frame_{frame_index:08d}{extension}"
                 if output_path.exists() and not overwrite:
                     raise FileExistsError(f"输出文件已存在（可加 --overwrite 覆盖）：{output_path}")
-                params = []
                 if extension in {".jpg", ".jpeg"}:
                     params = [cv2.IMWRITE_JPEG_QUALITY, jpeg_quality]
                 else:
@@ -146,7 +137,7 @@ def extract_video(
             frame_index += 1
     finally:
         capture.release()
-    if saved == 0 and total_frames > start_frame:
+    if saved == 0:
         raise IOError(f"视频未能解码出目标帧：{video}")
     return ExtractionResult(video, saved, output_dir, fps, total_frames)
 
@@ -191,7 +182,7 @@ def main() -> int:
             )
             print(f"完成：{result.video} -> {result.output_dir}，保存 {result.saved} 帧（视频帧数：{result.total_frames}，FPS：{result.fps:.3f}）")
         return 0
-    except (FileExistsError, OSError, RuntimeError, ValueError) as exc:
+    except (OSError, RuntimeError, ValueError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 1
 

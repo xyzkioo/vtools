@@ -138,28 +138,16 @@ def load_config(path: Optional[str | Path] = None) -> dict[str, Any]:
             raise TypeError(f"models[{index}] 必须是字典或权重路径")
         model = dict(item)
         weights = model.get("weights") or model.get("path")
-        if not weights:
-            # Keep an intentionally blank template loadable so the UI can
-            # open and edit it. Execution still fails later with a clear
-            # "没有启用的模型" message instead of a path conversion error.
-            model["weights"] = None
-            model.setdefault("name", f"model_{index + 1}")
-            model.setdefault("adapter", benchmark.get("adapter", "checkpoint"))
-            model.setdefault("task", benchmark.get("task", "detect"))
-            model["enabled"] = bool(model.get("enabled", True))
-            models.append(model)
-            continue
-        weights_path = Path(str(weights)).expanduser()
-        if not weights_path.is_absolute():
-            weights_path = project_root / weights_path
-        model["weights"] = str(weights_path.resolve())
+        # A blank template can still supply the adapter for a CLI model.
+        model["weights"] = _resolve_path(weights, project_root) if weights else None
         for key in ("engine", "onnx"):
             if model.get(key):
                 model[key] = _resolve_path(model[key], project_root)
-        model.setdefault("name", weights_path.stem)
+        model.setdefault("name", Path(model["weights"]).stem if model["weights"] else f"model_{index + 1}")
         model.setdefault("adapter", benchmark.get("adapter", "checkpoint"))
         model.setdefault("task", benchmark.get("task", "detect"))
-        model["enabled"] = bool(model.get("enabled", True))
+        if not isinstance(model.setdefault("enabled", True), bool):
+            raise ValueError(f"models[{index}].enabled 必须是布尔值")
         adapter = model.get("adapter")
         if isinstance(adapter, str) and (adapter.endswith(".py") or "/" in adapter or "\\" in adapter):
             model["adapter"] = _resolve_path(adapter, project_root)
@@ -243,7 +231,7 @@ def get_model_entries(
                 name = Path(weights).stem
             entries.append({"name": name, "weights": str(Path(weights).expanduser())})
     else:
-        entries = [dict(item) for item in config.get("models", []) if item.get("enabled", True) and item.get("weights")]
+        entries = [item for item in configured_entries if item.get("weights")]
 
     benchmark = _as_mapping(config.get("benchmark"), "benchmark")
     project = _as_mapping(config.get("project"), "project")

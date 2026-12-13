@@ -122,7 +122,7 @@ def main() -> int:
             accepted = {"succeeded", "passed", "ok", "skipped"}
             return 1 if any(isinstance(row, dict) and "status" in row and str(row.get("status", "")).lower() not in accepted for row in result) else 0
         return 0
-    except (ValueError, RuntimeError, TypeError, FileNotFoundError, ImportError) as exc:
+    except (ValueError, RuntimeError, TypeError, OSError, ImportError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
     finally:

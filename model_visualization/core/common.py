@@ -9,8 +9,6 @@ import hashlib
 import html
 import json
 import math
-import os
-import re
 import tempfile
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
@@ -19,6 +17,8 @@ from typing import Any, Iterable, Mapping, Optional
 
 import cv2
 import numpy as np
+
+from vtools_runtime import resolve_device as resolve_device
 
 
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
@@ -53,19 +53,6 @@ def image_output_name(image_id: str) -> str:
     return f"img_{digest}"
 
 
-def resolve_device(value: Any):
-    import torch
-
-    text = str(value or "auto").strip().lower()
-    if text in {"auto", ""}:
-        return torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
-    if text.isdigit():
-        text = f"cuda:{text}"
-    if text.startswith("cuda") and not torch.cuda.is_available():
-        raise RuntimeError(f"配置要求 {text}，但当前 PyTorch 没有可用 CUDA")
-    return torch.device(text)
-
-
 def parse_size(value: Any) -> tuple[int, int]:
     if isinstance(value, (list, tuple)):
         if len(value) != 2:
@@ -92,6 +79,12 @@ def _resolve(value: Any, base: Path) -> Optional[Path]:
         return None
     path = Path(str(value)).expanduser()
     return path.resolve() if path.is_absolute() else (base / path).resolve()
+
+
+def validate_source(config: Mapping[str, Any]) -> None:
+    if (str(config.get("mode", "visualize")).lower() == "visualize"
+            and any(config["modules"].values()) and not config["input"]["source"]):
+        raise ValueError("请在 input.source 中填写图片或图片目录")
 
 
 def load_config(path: str | Path | None = None, *, allow_missing_source: bool = False) -> dict[str, Any]:
@@ -135,8 +128,6 @@ def load_config(path: str | Path | None = None, *, allow_missing_source: bool = 
 
     input_values = dict(config.get("input") or {})
     source = _resolve(input_values.get("source"), root)
-    if source is None and not allow_missing_source and str(config.get("mode", "visualize")).lower() != "list_layers":
-        raise ValueError("请在 input.source 中填写图片或图片目录")
     dataset_root = _resolve(input_values.get("dataset_root"), root)
     input_values["dataset_root"] = str(dataset_root) if dataset_root is not None else None
     input_values["source"] = str(source) if source is not None else None
@@ -144,6 +135,8 @@ def load_config(path: str | Path | None = None, *, allow_missing_source: bool = 
     if input_values.get("max_images") is not None:
         input_values["max_images"] = int(input_values["max_images"])
     config["input"] = input_values
+    if not allow_missing_source:
+        validate_source(config)
 
     detection = dict(config.get("detection") or {})
     detection.setdefault("conf", 0.001)

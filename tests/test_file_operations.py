@@ -11,6 +11,26 @@ from others.filename_transform.image_filename_converter import (
 
 
 class FileOperations(unittest.TestCase):
+    def test_case_only_rename_updates_image_and_coco_record(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "sample.JPG").write_bytes(b"image")
+            annotations = root / "annotations.json"
+            annotations.write_text('{"images":[{"file_name":"sample.JPG"}]}', encoding="utf-8")
+            with patch.object(sys, "argv", ["rename", "--dir", tmp, "--dataset-format", "coco",
+                    "--coco-json", str(annotations), "--template", "{stem}", "--lowercase-ext", "--apply", "--yes"]):
+                self.assertEqual(rename_main(), 0)
+            self.assertIn("sample.jpg", [path.name for path in root.iterdir()])
+            self.assertEqual(load_coco_json(annotations)["images"][0]["file_name"], "sample.jpg")
+
+    def test_yolo_shared_label_is_rejected_before_renaming(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            label = root / "sample.txt"
+            label.touch()
+            with self.assertRaisesRegex(ValueError, "源文件"):
+                validate_plan([RenameItem(label, root / "1.txt"), RenameItem(label, root / "2.txt")])
+
     def test_yolo_rename_cannot_assign_leftover_label_to_background_image(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

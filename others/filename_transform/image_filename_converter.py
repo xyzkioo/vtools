@@ -46,6 +46,11 @@ class RenameItem:
     new: Path
     kind: str = "image"
 
+    @property
+    def changed(self) -> bool:
+        # WindowsPath compares case-insensitively, including the extension.
+        return str(self.old) != str(self.new)
+
 
 @dataclass(frozen=True)
 class CocoUpdate:
@@ -168,7 +173,7 @@ def build_yolo_label_plan(
 
 
 def normalize_coco_name(value: str) -> str:
-    return PurePosixPath(value.replace("\\", "/")).as_posix().lstrip("./")
+    return PurePosixPath(value.replace("\\", "/")).as_posix()
 
 
 def coco_candidate_keys(path: Path, image_root: Path, dataset_root: Path) -> set[str]:
@@ -214,17 +219,17 @@ def build_coco_updates(
         # A full relative path is authoritative.  Only fall back to a
         # basename when it identifies exactly one source image.
         unique = exact if len(exact) == 1 else {
-            item.old: item for item in by_key.get(normalize_coco_name(Path(file_name).name), [])
+            item.old: item for item in by_key.get(PurePosixPath(normalize_coco_name(file_name)).name, [])
         }
         if len(unique) != 1:
             continue
         item = next(iter(unique.values()))
         matched.add(item.old)
-        if item.old != item.new:
+        if item.changed:
             new_name = PurePosixPath(file_name.replace("\\", "/")).with_name(item.new.name).as_posix()
             updates.append(CocoUpdate(record_index, file_name, new_name))
 
-    unreferenced = [item.old for item in image_plan if item.old != item.new and item.old not in matched]
+    unreferenced = [item.old for item in image_plan if item.changed and item.old not in matched]
     return updates, unreferenced
 
 
@@ -235,11 +240,12 @@ def validate_plan(plan: list[RenameItem]) -> None:
         names = ", ".join(sorted(str(path) for path in duplicate_targets))
         raise ValueError(f"目标文件名重复：{names}")
 
-    source_set = {item.old for item in plan}
+    sources = Counter(item.old for item in plan)
+    for path, count in sources.items():
+        if count > 1 and path.exists():
+            raise ValueError(f"多个改名项共用同一个源文件：{path}")
     for item in plan:
-        if item.old == item.new:
-            continue
-        if item.new.exists() and item.new not in source_set:
+        if item.new not in sources and item.new.exists():
             raise FileExistsError(f"目标已存在，为避免覆盖已停止：{item.new}")
 
 
@@ -253,7 +259,7 @@ def write_csv_plan(plan: list[RenameItem], output: Path) -> None:
 
 def apply_plan(plan: list[RenameItem]) -> int:
     """两阶段改名，支持文件名互换；失败时尽量完整回滚。"""
-    changed = [item for item in plan if item.old != item.new]
+    changed = [item for item in plan if item.changed]
     if not changed:
         return 0
 
@@ -268,17 +274,15 @@ def apply_plan(plan: list[RenameItem]) -> int:
             temp_path.unlink()
             item.old.rename(temp_path)
             temporary.append((item.old, temp_path, item.new))
-        for old_path, temp_path, new_path in temporary:
+        for _, temp_path, new_path in temporary:
             temp_path.rename(new_path)
-            committed.append((old_path, new_path))
+            committed.append((temp_path, new_path))
     except Exception:
         # Move committed destinations back to their reserved temporary names
         # first; this also handles cycles such as a.jpg <-> b.jpg.
-        for old_path, new_path in reversed(committed):
+        for temp_path, new_path in reversed(committed):
             if new_path.exists():
-                temp_back = next((temp for old, temp, new in temporary if old == old_path and new == new_path), None)
-                if temp_back is not None:
-                    new_path.rename(temp_back)
+                new_path.rename(temp_path)
         for old_path, temp_path, _ in reversed(temporary):
             if temp_path.exists():
                 temp_path.rename(old_path)
@@ -287,7 +291,7 @@ def apply_plan(plan: list[RenameItem]) -> int:
 
 
 def rollback_plan(plan: list[RenameItem]) -> None:
-    changed = [item for item in plan if item.old != item.new]
+    changed = [item for item in plan if item.changed]
     for item in changed:
         if not item.new.exists():
             raise FileNotFoundError(f"回滚失败，找不到新文件：{item.new}")
@@ -324,12 +328,12 @@ def write_coco_with_backup(
 
 
 def print_plan(plan: list[RenameItem], limit: int = 40) -> None:
-    changed = [item for item in plan if item.old != item.new]
+    changed = [item for item in plan if item.changed]
     image_count = sum(item.kind == "image" for item in plan)
     label_count = sum(item.kind == "yolo-label" for item in plan)
     print(f"共发现 {image_count} 张图片，关联标签 {label_count} 个，预计修改 {len(changed)} 个文件。")
     for item in plan[:limit]:
-        marker = "=" if item.old == item.new else "→"
+        marker = "→" if item.changed else "="
         kind = "图片" if item.kind == "image" else "标签"
         print(f"  [{kind}] {item.old} {marker} {item.new.name}")
     if len(plan) > limit:
@@ -363,10 +367,7 @@ def create_parser() -> argparse.ArgumentParser:
 def main() -> int:
     args = create_parser().parse_args()
     try:
-        raw_dir = args.dir
-        if not raw_dir:
-            raise ValueError("必须使用 --dir 指定数据集路径")
-        directory = Path(raw_dir).expanduser().resolve()
+        directory = args.dir.expanduser().resolve()
         if not directory.is_dir():
             raise NotADirectoryError(f"文件夹不存在：{directory}")
 
@@ -460,7 +461,7 @@ def main() -> int:
             write_csv_plan(all_plan, plan_path)
             print(f"完整改名清单已保存：{plan_path}")
 
-        changed = sum(item.old != item.new for item in all_plan)
+        changed = sum(item.changed for item in all_plan)
         if not apply:
             print("当前为预览模式。确认无误后，命令末尾加 --apply。")
             return 0
@@ -486,7 +487,7 @@ def main() -> int:
         if backup:
             print(f"COCO 原 JSON 已备份为：{backup}")
         return 0
-    except (ValueError, FileExistsError, FileNotFoundError, NotADirectoryError, OSError, json.JSONDecodeError) as exc:
+    except (ValueError, OSError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 1
 

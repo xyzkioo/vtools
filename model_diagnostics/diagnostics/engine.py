@@ -1400,6 +1400,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     config = load_config(args.config)
     validate_config(config)
     modules = resolve_modules(config, only=args.only, enable=args.enable, disable=args.disable)
+    if modules["diagnostics.stage_comparison"] and args.raw_pred is None:
+        raise ValueError("阶段对比需要提供 --raw-pred")
     config["enabled_modules"] = [
         module_id for module_id, enabled in modules.items()
         if enabled and (module_id.startswith("diagnostics.") or module_id.startswith("output.") or module_id in {"predict.generate", "validation.ultralytics"})
@@ -1429,7 +1431,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if modules.get("diagnostics.bootstrap") and summary["aggregate"]:
         summary["aggregate"].update(_bootstrap_ci(ds, config))
     stage_rows: List[Dict[str, Any]] = []
-    if args.raw_pred and modules.get("diagnostics.stage_comparison"):
+    if modules["diagnostics.stage_comparison"]:
         raw_predictions, raw_warnings = load_predictions(args.raw_pred, gt_ds.images, args.pred_format)
         ds.warnings.extend(raw_warnings)
         stage_rows = stage_comparison(gt_ds, predictions, raw_predictions, config)

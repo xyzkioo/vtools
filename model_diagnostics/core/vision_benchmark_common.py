@@ -11,7 +11,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from vtools_runtime.input_bundle import InputBundle
+from vtools_runtime import resolve_device as resolve_device
+from vtools_runtime.input_bundle import InputBundle as InputBundle
 
 
 @dataclass
@@ -63,25 +64,6 @@ def dtype_for_precision(precision: str, device: Any) -> Any:
             raise ValueError("当前 CUDA 设备不支持 BF16")
         return torch.bfloat16
     return torch.float32
-
-
-def resolve_device(value: Any) -> Any:
-    """Resolve the same ``auto``/``cuda:0``/``0`` spellings as vtools."""
-    import torch
-
-    text = str(value or "auto").strip().lower()
-    if text == "auto":
-        return torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
-    if text.isdigit():
-        text = f"cuda:{text}"
-    device = torch.device(text)
-    if device.type == "cuda":
-        if not torch.cuda.is_available():
-            raise RuntimeError("请求了 CUDA，但当前 PyTorch 没有可用的 CUDA 设备")
-        index = 0 if device.index is None else device.index
-        if index >= torch.cuda.device_count():
-            raise RuntimeError(f"CUDA 设备 {index} 不存在；当前设备数为 {torch.cuda.device_count()}")
-    return device
 
 
 def normalize_precision(value: Any) -> str:

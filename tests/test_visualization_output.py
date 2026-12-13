@@ -8,10 +8,23 @@ import numpy as np
 
 from model_visualization.core.capture import _aggregate, _channel_indices
 from model_visualization.core.common import append_html_index, image_output_name, load_config, parse_size, write_image
-from model_visualization.run_visualization import _logical_image_id, _set_cli_overrides, build_parser, run
+from model_visualization.run_visualization import _logical_image_id, _set_cli_overrides, build_parser, main, run
 
 
 class VisualizationOutput(unittest.TestCase):
+    def test_source_requirement_follows_effective_mode_and_modules(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = root / "config.yaml"
+            args = ["--config", str(config), "--run-dir", str(root / "output")]
+            config.write_text("modules:\n  visualization.features: true\n", encoding="utf-8")
+            self.assertEqual(main([*args, "--only", ""]), 0)
+            metadata = json.loads((root / "output/run_metadata.json").read_text(encoding="utf-8"))
+            self.assertEqual(metadata["status"], "skipped")
+            config.write_text("mode: list_layers\nmodules:\n  visualization.features: true\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "input.source"):
+                main([*args, "--mode", "visualize"])
+
     def test_list_layers_writes_one_csv(self):
         config = {"mode": "list_layers", "modules": {}, "model": {"adapter": "ultralytics"}}
         with tempfile.TemporaryDirectory() as directory, \
@@ -65,10 +78,10 @@ class VisualizationOutput(unittest.TestCase):
             for line in ("conf: .nan", "iou: 1.1", "max_det: 0"):
                 config = root / "config.yaml"
                 config.write_text(
-                    f"project:\n  root: {root}\ninput:\n  source: {source}\ndetection:\n  {line}\n",
+                    f"project:\n  root: {root}\nmodules: {{}}\ninput:\n  source: {source}\ndetection:\n  {line}\n",
                     encoding="utf-8",
                 )
-                with self.subTest(line=line), self.assertRaises(ValueError):
+                with self.subTest(line=line), self.assertRaisesRegex(ValueError, "detection"):
                     load_config(config)
 
     def test_unknown_feature_modes_are_rejected(self):

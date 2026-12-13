@@ -45,6 +45,8 @@ ONNX 和 TensorRT engine 仍使用 `tensorrt.onnx_dir`、`tensorrt.engine_dir` �
 公共缓存。需要补跑到已有目录时，可在命令行加入
 `--run-dir speed_test/runs/run2`；设置 `run.enabled: false` 可恢复固定输出路径。
 
+`models[].enabled` 使用 YAML 布尔值 `true` 或 `false`。仅有一个启用的模型模板时，即使权重留空，命令行指定权重也会沿用模板的适配器和任务类型。模板中的适配器路径相对 `project.root`。
+
 ---
 
 ## 目录结构
@@ -554,8 +556,7 @@ python benchmark_pytorch.py --list-modules
 
 优先级为终端参数高于 YAML；`--only` 不能与 `--enable/--disable` 混用。TensorRT 构建关闭
 且 engine 不存在时会直接提示需要开启 `build.tensorrt`，不会偷偷构建。
-在 `run_all.py` 中使用 `--only` 时，PyTorch、TensorRT 和一致性模块会按所属阶段路由，
-同一个模块不会在两个阶段重复执行。
+`run_all.py` 合并配置和命令行开关后，只启动有选中模块的阶段。每个模块只在所属阶段执行一次。
 
 显式传入 `--only ''` 表示关闭全部模块；一键入口会跳过所有计算阶段，不恢复 YAML 默认选择。空选择不能与 `--enable/--disable` 混用。
 

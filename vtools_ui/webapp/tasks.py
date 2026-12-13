@@ -10,7 +10,7 @@ import subprocess
 import threading
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -36,26 +36,31 @@ class TaskManager:
             self._events.append({"id": len(self._events), "kind": kind, "payload": payload})
             self._lock.notify_all()
 
-    def events_after(self, cursor: int, timeout: float = 15) -> tuple[list[dict[str, Any]], bool]:
+    def events_after(self, cursor: int, timeout: float = 15, *, run_id: str | None = None) -> tuple[list[dict[str, Any]], bool]:
         with self._lock:
-            if len(self._events) <= cursor and self._state and self._state["status"] in {"starting", "running", "stopping"}:
+            if run_id is not None and (not self._state or self._state["id"] != run_id):
+                raise ValueError("任务不存在")
+            events = self._events
+            if len(events) <= cursor and self._state and self._state["status"] in {"starting", "running", "stopping"}:
                 self._lock.wait(timeout)
-            return self._events[cursor:], bool(self._state and self._state["status"] in {"succeeded", "succeeded_with_issues", "failed", "stopped"})
+            done = events is not self._events or bool(self._state and self._state["status"] in {"succeeded", "succeeded_with_issues", "failed", "stopped"})
+            return events[cursor:], done
 
     def start(self, request: dict[str, Any]) -> dict[str, Any]:
-        executable, args, config = build_command(request)
         with self._lock:
             if self._state and self._state["status"] in {"starting", "running", "stopping"}:
                 raise RuntimeError("已有任务正在运行")
+            executable, args, config = build_command(request)
             run_id = uuid.uuid4().hex
             tool_id = str(request["tool_id"])
             self._state = {"id": run_id, "tool_id": tool_id, "status": "starting", "started_at": datetime.now().isoformat(timespec="seconds"), "exit_code": None, "result_dir": None, "config": config}
             self._events = []
             self._stopping = False
-        self._emit("state", self.state())
+            initial = dict(self._state)
+            self._emit("state", initial)
         worker = threading.Thread(target=self._run, args=(run_id, executable, args), daemon=True)
         worker.start()
-        return self.state() or {}
+        return initial
 
     def _run(self, run_id: str, executable: str, args: list[str]) -> None:
         log_dir = STATE_DIR / "logs"
@@ -138,12 +143,18 @@ class TaskManager:
             else:
                 return
             self._process = None
-        try:
-            issue_label = "完成（有差异）" if final["tool_id"] == "benchmark" else "检查完成（有问题）"
-            add_history({"id": run_id, "time": datetime.now().strftime("%Y-%m-%d %H:%M"), "task": final["tool_id"], "status": {"succeeded": "成功", "succeeded_with_issues": issue_label, "failed": "失败", "stopped": "已停止"}[final["status"]], "config": final["config"] or "默认配置", "exit_code": exit_code, "result_dir": final["result_dir"], "log_path": final["log_path"]})
-        except OSError as exc:
-            self._emit("log", f"任务记录写入失败：{exc}\n")
-        self._emit("state", final)
+            try:
+                labels = {"succeeded": "成功", "failed": "失败", "stopped": "已停止"}
+                labels["succeeded_with_issues"] = "完成（有差异）" if final["tool_id"] == "benchmark" else "检查完成（有问题）"
+                add_history({
+                    "id": run_id, "time": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                    "task": final["tool_id"], "status": labels[status],
+                    "config": final["config"] or "默认配置", "exit_code": exit_code,
+                    "result_dir": final["result_dir"], "log_path": final["log_path"],
+                })
+            except OSError as exc:
+                self._emit("log", f"任务记录写入失败：{exc}\n")
+            self._emit("state", final)
 
     @staticmethod
     def _completed_with_issues(tool_id: str, log_file: Path) -> bool:
@@ -195,7 +206,7 @@ class TaskManager:
                 return
             self._stopping = True
             self._state["status"] = "stopping"
-        self._emit("state", self.state())
+            self._emit("state", dict(self._state))
         if process:
             self._terminate_process(process)
 

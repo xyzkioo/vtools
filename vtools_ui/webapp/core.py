@@ -498,7 +498,6 @@ def build_command(request: dict[str, Any]) -> tuple[str, list[str], str | None]:
             output_root = output_parent / _visible_run_name(output_parent)
             output_root.mkdir(parents=True, exist_ok=True)
             args += ["--output-dir", str(output_root)]
-        title = variant["title"]
     elif tool_id == "environment":
         args = [str(ROOT / tool["script"])]
         if values.get("source") and str(values["source"]).strip():
@@ -511,7 +510,6 @@ def build_command(request: dict[str, Any]) -> tuple[str, list[str], str | None]:
             args.append("--check-export")
         if values.get("skip_model"):
             args.append("--skip-model")
-        title = tool["title"]
     elif tool.get("script"):
         args = [str(ROOT / tool["script"])]
         for field in tool.get("fields", []):
@@ -546,7 +544,6 @@ def build_command(request: dict[str, Any]) -> tuple[str, list[str], str | None]:
             output_root = _results_root_path(settings["results_root"]) / "dataset_quality"
             output_root.mkdir(parents=True, exist_ok=True)
             args += ["--output-root", str(output_root)]
-        title = tool["title"]
     else:
         config = _field_path(request.get("config_path") or tool["config"])
         if not Path(config).is_file():
@@ -561,7 +558,6 @@ def build_command(request: dict[str, Any]) -> tuple[str, list[str], str | None]:
             args = [str(ROOT / "speed_test/inspect_checkpoint.py"), "--config", config]
         else:
             args += ["--tool", backend or tool["entry"], "--config", config]
-        title = tool["title"] if not backend else {"pytorch": "PyTorch 测速", "tensorrt": "TensorRT 测速", "consistency": "输出一致性检查", "all": "一键测速", "checkpoint": "Checkpoint 检查"}[backend]
         resource = values.get("resource")
         if resource:
             resource = _field_path(resource)

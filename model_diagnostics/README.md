@@ -108,3 +108,5 @@ python model_diagnostics/run_model_diagnostics.py --only diagnostics.overlap
 ```
 
 显式传入 `--only ''` 表示关闭全部模块；省略 `--only` 才会沿用 YAML 的模块设置。空选择也不能与 `--enable/--disable` 混用。
+
+未启用任何模块时会直接跳过，不需要权重或数据集，也不会新建运行目录。命令行 `--weights`、`--predictions` 和 `--data` 的相对路径从当前工作目录解析，配置文件里的输入路径相对 `project.root`。传入 `--predictions` 可跳过模型推理和适配器加载。启用 `diagnostics.stage_comparison` 时需提供 `dataset.raw_predictions`。

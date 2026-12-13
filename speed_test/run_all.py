@@ -117,24 +117,18 @@ def main() -> int:
         print("\n".join(SPEED_MODULES))
         return 0
     config = load_config(args.config)
+    selected = resolve_speed_modules(config, only=args.only, enable=args.enable, disable=args.disable)
     run_dir = prepare_run_directory(config, args.run_dir)
     config_path = str(config["_config_path"])
     run_values = config.get("run_all", {})
-    selected_modules = resolve_speed_modules(config, only=args.only, enable=args.enable, disable=args.disable)
-    # ``--only`` is an exclusive plan: route each selected module to the
-    # backend that owns it, so a PyTorch module is not accidentally measured
-    # once in both the PyTorch and TensorRT stages.
-    if args.only is not None or "modules" in config:
-        run_pytorch_stage = any(selected_modules.get(key) for key in (
-            "checkpoint.inspect", "checkpoint.load_check", "model.parameters", "model.flops",
-            "speed.pytorch_call", "speed.pytorch_pipeline", "memory.pytorch_peak",
-        ))
-        run_tensorrt_stage = any(selected_modules.get(key) for key in (
-            "speed.tensorrt_call", "export.onnx", "build.tensorrt",
-        ))
-    else:
-        run_pytorch_stage = True
-        run_tensorrt_stage = True
+
+    def enabled(*keys: str) -> str:
+        return ",".join(key for key in keys if selected[key])
+
+    pytorch = enabled("checkpoint.inspect", "checkpoint.load_check", "model.parameters", "model.flops",
+                      "speed.pytorch_call", "speed.pytorch_pipeline", "memory.pytorch_peak")
+    tensorrt = enabled("speed.tensorrt_call", "export.onnx", "build.tensorrt")
+    consistency = enabled("consistency.tensor", "consistency.detection")
 
     stage_status: list[dict[str, str]] = []
     current_rows: list[dict[str, Any]] = []
@@ -148,14 +142,8 @@ def main() -> int:
         if value:
             module_args.extend([f"--{flag}", str(value)])
 
-    if run_pytorch_stage:
-        pytorch_module_args = list(module_args)
-        pytorch_module_args.extend(['--only', ','.join(
-            key for key in (
-                'checkpoint.inspect', 'checkpoint.load_check', 'model.parameters', 'model.flops',
-                'speed.pytorch_call', 'speed.pytorch_pipeline', 'memory.pytorch_peak',
-            ) if selected_modules.get(key)
-        )])
+    if pytorch:
+        pytorch_module_args = [*module_args, "--only", pytorch]
         if args.source:
             pytorch_module_args.extend(["--source", str(args.source)])
         state, rows = _invoke("pytorch", "backends.pytorch_vision_speed_benchmark_v2", config_path, run_dir, pytorch_module_args)
@@ -169,17 +157,13 @@ def main() -> int:
 
     if checkpoint_stopped:
         reason = '权重检查失败，已停止后续阶段'
-        if run_tensorrt_stage:
+        if tensorrt:
             stage_status.append({'backend': 'tensorrt', 'status': 'skipped', 'error': reason})
-        if any(selected_modules.get(key) for key in ('consistency.tensor', 'consistency.detection')):
+        if consistency:
             stage_status.append({'backend': 'consistency', 'status': 'skipped', 'error': reason})
         print(f'[跳过] {reason}')
-    elif run_tensorrt_stage:
-        trt_module_args = list(module_args)
-        trt_module_args.extend(['--only', ','.join(
-            key for key in ('speed.tensorrt_call', 'export.onnx', 'build.tensorrt')
-            if selected_modules.get(key)
-        )])
+    elif tensorrt:
+        trt_module_args = [*module_args, "--only", tensorrt]
         state, rows = _invoke("tensorrt", "backends.pytorch_vision_tensorrt_benchmark_v2", config_path, run_dir, trt_module_args)
         stage_status.append(state)
         current_rows.extend(rows)
@@ -187,21 +171,14 @@ def main() -> int:
     else:
         print("[跳过] 本次模块选择不需要 TensorRT 阶段")
 
-    run_consistency_stage = any(
-        selected_modules.get(key) for key in ("consistency.tensor", "consistency.detection")
-    )
-    if run_consistency_stage and not checkpoint_stopped:
+    if consistency and not checkpoint_stopped:
         if tensorrt_failed:
             # 不在本次转换失败之后悄悄验证磁盘里遗留的旧 engine。
             reason = "本次 TensorRT 阶段失败，一致性未执行；修复后重跑，或单独检查指定的已有 engine"
             stage_status.append({"backend": "consistency", "status": "skipped", "error": reason})
             print(f"[跳过] {reason}")
         else:
-            consistency_args = list(module_args)
-            consistency_args.extend(['--only', ','.join(
-                key for key in ('consistency.tensor', 'consistency.detection')
-                if selected_modules.get(key)
-            )])
+            consistency_args = [*module_args, "--only", consistency]
             if args.source:
                 consistency_args.extend(["--source", str(args.source)])
             state, _ = _invoke("consistency", "checks.vision_consistency", config_path, run_dir, consistency_args)

@@ -478,6 +478,18 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(invoke.call_args_list[0].args[-1][-1], "checkpoint.inspect")
             self.assertEqual(invoke.call_args_list[1].args[-1][-1], "speed.tensorrt_call")
 
+    def test_run_all_disable_skips_unselected_default_backends(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = {"_config_path": "dummy.yaml", "run": {"enabled": False},
+                      "run_all": {"summary_output": str(Path(directory) / "summary.csv")}}
+            argv = ["run_all.py", "--disable", "speed.tensorrt_call,consistency.tensor"]
+            with patch("run_all.load_config", return_value=config), patch("sys.argv", argv), \
+                    patch("run_all._invoke", return_value=({"status": "succeeded"}, [])) as invoke:
+                self.assertEqual(run_all_main(), 0)
+            invoke.assert_called_once()
+            self.assertEqual(invoke.call_args.args[0], "pytorch")
+            self.assertEqual(invoke.call_args.args[-1], ["--only", "speed.pytorch_call"])
+
     def test_run_all_empty_only_does_not_start_default_backends(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

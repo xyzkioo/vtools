@@ -23,16 +23,20 @@ def resolve_module_selection(
     unknown_hint: str = '',
 ) -> dict[str, bool]:
     """Apply a YAML allow-list and CLI overrides, preserving an empty --only."""
-    modules = dict(defaults)
-    configured = config.get('modules')
-    if configured is not None:
+    if 'modules' in config:
+        configured = config['modules']
         if not isinstance(configured, Mapping):
             raise ValueError('modules 必须是 module_id: true/false 的对象')
-        unknown = sorted(set(map(str, configured)) - set(modules))
+        unknown = sorted(str(key) for key in configured if key not in defaults)
         if unknown:
             raise ValueError(f'未知{label}模块：{", ".join(unknown)}{unknown_hint}')
-        modules = {key: False for key in modules}
-        modules.update({str(key): bool(value) for key, value in configured.items()})
+        modules = dict.fromkeys(defaults, False)
+        for key, value in configured.items():
+            if not isinstance(value, bool):
+                raise ValueError(f'modules.{key} 必须是布尔值 true/false')
+            modules[key] = value
+    else:
+        modules = dict(defaults)
     only_values, enable_values, disable_values = _split(only), _split(enable), _split(disable)
     if only is not None and (enable_values or disable_values):
         raise ValueError('--only 不能与 --enable/--disable 同时使用')

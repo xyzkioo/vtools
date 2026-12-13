@@ -164,6 +164,8 @@ python run_tools.py --tool pytorch --config speed_test/benchmark_config.yaml
 
 配置文件是模型工具的完整参数来源；命令行和桌面界面只覆盖本次运行需要修改的字段。桌面图形化配置把全部字段按功能分组，可切换到 YAML 原文；字段旁显示简短中文说明，不写入 YAML。分辨率输入 `640,640` 会保存为整数列表 `[640,640]`（高、宽）。
 
+YAML 的 `modules` 开关请使用布尔值 `true` 或 `false`。字符串、数字和空值会报错。设备编号 `device: 0` 与 `device: cuda:0` 等效，无 CUDA 时可用 `device: auto` 自动选择 CPU。
+
 使用具体入口前，可先查看帮助：
 
 ```bash

@@ -25,6 +25,7 @@ from model_visualization.core.common import (
     load_config,
     next_run_dir,
     safe_name,
+    validate_source,
     write_csv,
     write_json,
     write_image,
@@ -49,35 +50,23 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _set_cli_overrides(config: dict[str, Any], args: argparse.Namespace) -> None:
-    module_ids = {"visualization.features", "visualization.cam", "visualization.stage_trace"}
-    configured_value = config.get("modules")
-    if configured_value is not None and not isinstance(configured_value, Mapping):
-        raise ValueError("modules 必须是 module_id: true/false 的对象")
-    if not isinstance(configured_value, Mapping):
-        raise ValueError("配置必须包含 modules: module_id: true/false")
-    states = resolve_module_selection(
-        {key: False for key in module_ids}, config,
+    module_ids = ("visualization.features", "visualization.cam", "visualization.stage_trace")
+    config["modules"] = resolve_module_selection(
+        dict.fromkeys(module_ids, False), config,
         only=args.only, enable=args.enable, disable=args.disable, label='可视化',
     )
-    config["modules"] = states
     if args.mode:
         config["mode"] = args.mode
     project_root = Path(str(config["project"]["root"]))
     if args.source:
-        source = Path(args.source).expanduser()
-        if not source.is_absolute():
-            source = (project_root / source).resolve()
-        config.setdefault("input", {})["source"] = str(source)
-    if getattr(args, "dataset_root", None):
+        config["input"]["source"] = str((project_root / Path(args.source).expanduser()).resolve())
+    if args.dataset_root:
         root = Path(args.dataset_root).expanduser()
-        config.setdefault("input", {})["dataset_root"] = str((project_root / root).resolve())
+        config["input"]["dataset_root"] = str((project_root / root).resolve())
     if args.weights:
-        weights = Path(args.weights).expanduser()
-        if not weights.is_absolute():
-            weights = (project_root / weights).resolve()
-        config.setdefault("model", {})["weights"] = str(weights)
+        config["model"]["weights"] = str((project_root / Path(args.weights).expanduser()).resolve())
     if args.device:
-        config.setdefault("model", {})["device"] = args.device
+        config["model"]["device"] = args.device
 
 
 def _make_run_dir(config: Mapping[str, Any], requested: Path | None) -> Path:
@@ -187,7 +176,6 @@ def _cam_outputs(
         base = safe_name(name)
         color_path = cam_root / f"{base}.png"
         overlay_path = cam_root / f"{base}_overlay.jpg"
-        import cv2
 
         write_image(color_path, colorize(values))
         write_image(overlay_path, blend_map(image_bgr, values, transform_meta))
@@ -390,8 +378,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.list_modules:
         print("visualization.features\nvisualization.cam\nvisualization.stage_trace")
         return 0
-    config = load_config(args.config, allow_missing_source=bool(args.source) or args.mode == "list_layers")
+    config = load_config(args.config, allow_missing_source=True)
     _set_cli_overrides(config, args)
+    validate_source(config)
     run_dir = _make_run_dir(config, args.run_dir)
     return run(config, run_dir)
 

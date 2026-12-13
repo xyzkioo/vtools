@@ -8,7 +8,7 @@ import inspect
 import sys
 from pathlib import Path
 from types import ModuleType
-from typing import Any, Mapping, Optional, Sequence
+from typing import Any, Mapping, Optional
 
 from model_diagnostics.core.vision_benchmark_common import (
     BenchmarkConfig,

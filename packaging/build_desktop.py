@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib
 import os
 import shutil
 import subprocess
@@ -60,10 +61,9 @@ def main() -> int:
         raise SystemExit("请先构建 vtools_ui/webapp/frontend")
     if os.name == "nt" and (Path(sys.prefix) / "conda-meta").is_dir():
         raise SystemExit("Windows 请使用标准 CPython venv 和 packaging/requirements-windows-build.txt 构建")
-    import PyInstaller
-    from PySide6 import QtWebEngineWidgets, QtWebChannel
-    import cv2
-    import PIL.Image
+    # Check build dependencies before creating the output directory.
+    for dependency in ("PyInstaller", "PySide6.QtWebEngineWidgets", "PySide6.QtWebChannel", "cv2", "PIL.Image"):
+        importlib.import_module(dependency)
 
     build = ROOT / "build"
     build.mkdir(exist_ok=True)
