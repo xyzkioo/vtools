@@ -11,7 +11,7 @@ from unittest.mock import patch
 import yaml
 from PIL import Image
 
-import run_tools
+import cli
 
 
 class SavedPredictionDiagnosticsTests(unittest.TestCase):
@@ -20,9 +20,9 @@ class SavedPredictionDiagnosticsTests(unittest.TestCase):
             config = Path(directory) / "config.yaml"
             config.write_text("mode: custom_adapter\n", encoding="utf-8")
             output = config.parent / "report"
-            with patch.object(sys, "argv", ["run_tools.py", "--tool", "diagnostics", "--config", str(config),
+            with patch.object(sys, "argv", ["cli.py", "diagnostics", "--config", str(config),
                                              "--run-dir", str(output), "--only", ""]):
-                self.assertEqual(run_tools.main(), 0)
+                self.assertEqual(cli.main(), 0)
             self.assertFalse(output.exists())
 
     def test_cli_predictions_and_data_use_working_directory_without_adapter(self):
@@ -33,10 +33,10 @@ class SavedPredictionDiagnosticsTests(unittest.TestCase):
             predictions = root / "predictions.json"
             predictions.write_text("[]", encoding="utf-8")
             output = root / "report"
-            args = ["run_tools.py", "--tool", "diagnostics", "--config", str(config), "--run-dir", str(output),
+            args = ["cli.py", "diagnostics", "--config", str(config), "--run-dir", str(output),
                     "--predictions", str(predictions.relative_to(Path.cwd())), "--data", str(Path(root.name) / "data.yaml")]
-            with patch.object(sys, "argv", args), patch("model_diagnostics.run_model_diagnostics._run_engine", return_value=0):
-                self.assertEqual(run_tools.main(), 0)
+            with patch.object(sys, "argv", args), patch("diagnostics.runner._run_engine", return_value=0):
+                self.assertEqual(cli.main(), 0)
             info = json.loads((output / "custom_adapter/run_info.json").read_text(encoding="utf-8"))
             self.assertEqual(Path(info["inputs"]["predictions"]), predictions)
             self.assertEqual(Path(info["inputs"]["dataset_data"]), root / "data.yaml")
@@ -72,9 +72,9 @@ class SavedPredictionDiagnosticsTests(unittest.TestCase):
                     raise AssertionError(f"Saved predictions must not import {name}")
                 return real_import(name, *args, **kwargs)
 
-            with patch.object(sys, "argv", ["run_tools.py", "--tool", "diagnostics", "--config", str(config), "--run-dir", str(output)]), \
+            with patch.object(sys, "argv", ["cli.py", "diagnostics", "--config", str(config), "--run-dir", str(output)]), \
                     patch.object(builtins, "__import__", side_effect=import_without_frameworks):
-                self.assertEqual(run_tools.main(), 0)
+                self.assertEqual(cli.main(), 0)
             summary = json.loads((output / "saved" / "summary.json").read_text(encoding="utf-8"))
             self.assertEqual(summary["error_counts"], {"missed": 1})
             self.assertEqual(summary["findings"], [{

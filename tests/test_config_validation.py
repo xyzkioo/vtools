@@ -5,13 +5,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from model_diagnostics.core.vision_benchmark_common import resolve_device as diagnostic_device
-from model_visualization.core.common import load_config as load_visualization
-from model_visualization.core.common import resolve_device as visualization_device
-from speed_test.core.vision_benchmark_config import load_config as load_benchmark
-from speed_test.core.vision_benchmark_config import get_model_entries
+from runtime.benchmark_common import resolve_device as diagnostic_device
+from visualization.core.common import load_config as load_visualization
+from visualization.core.common import resolve_device as visualization_device
+from benchmark.core.vision_benchmark_config import load_config as load_benchmark
+from benchmark.core.vision_benchmark_config import get_model_entries
 import yaml
-from vtools_runtime.module_selection import resolve_module_selection
+from runtime.module_selection import resolve_module_selection
 
 
 class ConfigShapeTests(unittest.TestCase):

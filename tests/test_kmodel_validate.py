@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from transform_tools import PY2KM_validate as validate
+from transform import PY2KM_validate as validate
 
 
 class RuntimeTensor:

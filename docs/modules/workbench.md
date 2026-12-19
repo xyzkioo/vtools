@@ -2,38 +2,31 @@
 
 [返回模块导航](../README.md)
 
-用 React 与 PySide6 Qt WebEngine 统一配置编辑、任务启动、日志、历史和结果预览，任务仍调用各模块原有后端。
+桌面工作台现由原生 Rust（`tao` + `wry` + `axum` + `rust-embed`）实现，位于 `rust/crates/vtools-desktop/`，直接复用系统自带的 Edge WebView2（Windows）或 WebKitGTK（Linux），不再依赖 `PySide6`（Qt WebEngine）和 `PyInstaller`。
 
 ## 入口
 
-从仓库根目录执行，`python` 指向已准备好的目标环境；系统仅提供 `python3` 时可替换命令名。
+```powershell
+# 启动原生桌面窗口
+.\rust\target\release\vtools-desktop.exe
 
-```bash
-python -m vtools_ui
-# 使用本地浏览器预览
-python -m vtools_ui --browser
+# 在系统默认浏览器中预览
+.\rust\target\release\vtools-desktop.exe --browser
+
+# 无头 HTTP API 模式（适合自动化测试）
+.\rust\target\release\vtools-desktop.exe --headless
+
+# 离屏自检 WebView 渲染与桌面桥接
+.\rust\target\release\vtools-desktop.exe --install-check
 ```
 
-## 输入与功能
+## 引擎路由
 
-模型工具使用 YAML 和本次 CLI 覆盖项；数据工具使用页面参数。路径输入相对项目根目录解析，YAML 内部路径由各工具解释。设置中可选择 Conda、uv 环境或手动指定 Python。
+- **内置 Rust 高速引擎（无需外部 Python）**：数据集质量检查、图片批量缩放、文件名转换、以及不生成差图/HTML 的已有预测文件检测诊断，由 `vtools-desktop --run-core ...` 直接多线程执行。
+- **外部 Python ML 环境**：模型推理诊断、特征/CAM 可视化、PyTorch/TensorRT 测速与一致性、NDJSON/K230 转换、视频抽帧和环境检查，统一调用 `python/cli.py <subcommand>`，自动使用用户在顶部或设置中选择的 Conda / `uv` / venv Python 解释器。
 
-图形化配置的全部字段按功能分组显示，并保留 YAML 原文视图。字段旁显示中文说明，说明不写入 YAML。输入分辨率可填 `640,640` 或 `[640,640]`，按高、宽保存为整数列表；单个 `640` 表示方形。非法尺寸会阻止保存，并显示错误。
+## 日志与状态
 
-安装版的图片缩放、视频抽帧、文件名转换、数据集检查及普通本地 GT 的已有预测诊断使用内置运行时；模型推理、测速、NDJSON 和 K230 路径仍需要所选外部环境。
-
-## 输出
-
-可浏览运行目录、JSON/CSV/文本、图片和 HTML，并跳转到模型产物目录。Windows 安装版模型任务默认输出程序旁的 `user-data/runs/`，Ubuntu 安装版默认输出 `~/.vtools_ui/runs/`，转换工具仍按显式输出路径保存。
-
-每次任务的命令及输出写入 `.vtools_ui/logs/<任务 ID>.log`，可从“任务记录”重新打开；运行详情可复制日志。历史日志界面只显示末尾 2 MB，并给出完整文件路径。
-
-查看日志会显示在底部面板；“打开文件”和“打开目录”调用系统应用。Linux 桌面复制使用 Qt 原生剪贴板并校验写入结果。
-
-## 使用边界
-
-一次只运行一个任务，关闭窗口会停止当前任务。桌面窗口与浏览器模式的原生文件选择能力不同；前端源 HTML 不能直接双击使用。模型环境依赖按实际输入路径决定。
-
-详细说明：[原模块文档](../../vtools_ui/README.md)。
-
-安装版的工具脚本从 `_internal/tool-sources/` 运行，独立于桌面 Python 的二进制模块。所选外部 Python 可以与桌面内置 Python 使用不同的次版本；其 PyTorch、Ultralytics 等依赖由所选环境自行提供。
+- 状态目录：开发模式默认写入仓库 `.vtools_ui/`，打包模式写入程序旁的 `user-data/`（可通过 `VTOOLS_USER_DATA` 覆盖）。
+- 应用日志：`<state_dir>/logs/vtools.log.YYYY-MM-DD`（按日滚动）。
+- 单次任务日志：`<state_dir>/logs/<run_id>.log`，可在“任务记录”中查看、复制或系统打开。

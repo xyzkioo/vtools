@@ -6,9 +6,9 @@ from unittest.mock import patch
 
 import numpy as np
 
-from model_visualization.core.capture import _aggregate, _channel_indices
-from model_visualization.core.common import append_html_index, image_output_name, load_config, parse_size, write_image
-from model_visualization.run_visualization import _logical_image_id, _set_cli_overrides, build_parser, main, run
+from visualization.core.capture import _aggregate, _channel_indices
+from visualization.core.common import append_html_index, image_output_name, load_config, parse_size, write_image
+from visualization.runner import _logical_image_id, _set_cli_overrides, build_parser, main, run
 
 
 class VisualizationOutput(unittest.TestCase):
@@ -28,8 +28,8 @@ class VisualizationOutput(unittest.TestCase):
     def test_list_layers_writes_one_csv(self):
         config = {"mode": "list_layers", "modules": {}, "model": {"adapter": "ultralytics"}}
         with tempfile.TemporaryDirectory() as directory, \
-             patch("model_visualization.run_visualization.UltralyticsAdapter") as adapter, \
-             patch("model_visualization.run_visualization.write_csv") as write_csv:
+             patch("visualization.runner.UltralyticsAdapter") as adapter, \
+             patch("visualization.runner.write_csv") as write_csv:
             adapter.return_value.list_layers.return_value = []
             adapter.return_value.runtime_state = {}
             adapter.return_value.head_name = None
@@ -41,7 +41,7 @@ class VisualizationOutput(unittest.TestCase):
         config = {"mode": "visualize", "modules": {"visualization.features": False, "visualization.cam": False, "visualization.stage_trace": False}}
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
-            with patch("model_visualization.run_visualization.UltralyticsAdapter") as adapter:
+            with patch("visualization.runner.UltralyticsAdapter") as adapter:
                 self.assertEqual(run(config, output), 0)
             adapter.assert_not_called()
             metadata = json.loads((output / "run_metadata.json").read_text(encoding="utf-8"))
@@ -102,7 +102,7 @@ class VisualizationOutput(unittest.TestCase):
                 Path(path).write_bytes(b"partial")
                 return False
 
-            with patch("model_visualization.core.common.cv2.imwrite", side_effect=fail):
+            with patch("visualization.core.common.cv2.imwrite", side_effect=fail):
                 with self.assertRaises(OSError):
                     write_image(target, np.zeros((2, 2, 3), dtype=np.uint8))
             self.assertEqual(target.read_bytes(), b"original")

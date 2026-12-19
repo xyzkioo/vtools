@@ -29,7 +29,7 @@ use crate::tasks::TaskManager;
 use crate::updater::UpdateManager;
 
 #[derive(RustEmbed)]
-#[folder = "../../../vtools_ui/webapp/frontend/dist"]
+#[folder = "../../../frontend/dist"]
 struct FrontendAssets;
 
 #[derive(Clone)]

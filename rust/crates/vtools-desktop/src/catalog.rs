@@ -15,7 +15,7 @@ pub struct VariantFieldSpec {
 pub struct VariantSpec {
     pub id: &'static str,
     pub title: &'static str,
-    pub script: &'static str,
+    pub cli_tool: &'static str,
     pub fields: &'static [VariantFieldSpec],
 }
 
@@ -23,7 +23,7 @@ pub const TRANSFORM_VARIANTS: &[VariantSpec] = &[
     VariantSpec {
         id: "ndjson",
         title: "NDJSON → YOLO",
-        script: "transform_tools/ndjson_to_yolo.py",
+        cli_tool: "ndjson-to-yolo",
         fields: &[
             VariantFieldSpec { key: "input", label: "NDJSON 文件", kind: "file", flag: "--input", required: true },
             VariantFieldSpec { key: "output", label: "输出目录", kind: "dir", flag: "--output", required: true },
@@ -32,7 +32,7 @@ pub const TRANSFORM_VARIANTS: &[VariantSpec] = &[
     VariantSpec {
         id: "kmodel",
         title: "PyTorch → K230",
-        script: "transform_tools/py2kmodel.py",
+        cli_tool: "py2kmodel",
         fields: &[
             VariantFieldSpec { key: "pt", label: "PyTorch 权重", kind: "file", flag: "--pt", required: true },
             VariantFieldSpec { key: "output", label: "输出目录", kind: "dir", flag: "--output-dir", required: false },
@@ -45,7 +45,7 @@ pub const TRANSFORM_VARIANTS: &[VariantSpec] = &[
     VariantSpec {
         id: "validate",
         title: "ONNX / kmodel 校验",
-        script: "transform_tools/PY2KM_validate.py",
+        cli_tool: "kmodel-validate",
         fields: &[
             VariantFieldSpec { key: "onnx", label: "ONNX 模型", kind: "file", flag: "--onnx", required: true },
             VariantFieldSpec { key: "kmodel", label: "kmodel 模型", kind: "file", flag: "--kmodel", required: true },
@@ -60,7 +60,7 @@ pub const DATA_VARIANTS: &[VariantSpec] = &[
     VariantSpec {
         id: "video",
         title: "视频抽帧",
-        script: "others/video_frame_extractor/video_frame_extractor.py",
+        cli_tool: "video-extract",
         fields: &[
             VariantFieldSpec { key: "input", label: "视频文件或目录", kind: "file_or_dir", flag: "--input", required: true },
             VariantFieldSpec { key: "output", label: "输出目录", kind: "dir", flag: "--output-dir", required: false },
@@ -75,7 +75,7 @@ pub const DATA_VARIANTS: &[VariantSpec] = &[
     VariantSpec {
         id: "resize",
         title: "图片批量缩放",
-        script: "others/image_resize/image_resize.py",
+        cli_tool: "image-resize",
         fields: &[
             VariantFieldSpec { key: "input", label: "图片文件或目录", kind: "file_or_dir", flag: "--input", required: true },
             VariantFieldSpec { key: "output", label: "输出目录", kind: "dir", flag: "--output-dir", required: false },
@@ -90,7 +90,7 @@ pub const DATA_VARIANTS: &[VariantSpec] = &[
     VariantSpec {
         id: "filename",
         title: "文件名转换",
-        script: "others/filename_transform/image_filename_converter.py",
+        cli_tool: "filename-convert",
         fields: &[
             VariantFieldSpec { key: "dir", label: "数据集目录", kind: "dir", flag: "--dir", required: true },
             VariantFieldSpec { key: "dataset", label: "数据集格式", kind: "select:auto|images|yolo|coco", flag: "--dataset-format", required: true },
@@ -119,9 +119,9 @@ pub fn find_variant(tool_id: &str, variant_id: &str) -> Option<&'static VariantS
 
 pub fn default_config_for_tool(tool_id: &str) -> Option<&'static str> {
     match tool_id {
-        "diagnostics" => Some("model_diagnostics/config/config.yaml"),
-        "visualization" => Some("model_visualization/config/config.yaml"),
-        "benchmark" => Some("speed_test/benchmark_config.yaml"),
+        "diagnostics" => Some("python/diagnostics/config/config.yaml"),
+        "visualization" => Some("python/visualization/config/config.yaml"),
+        "benchmark" => Some("python/benchmark/config.yaml"),
         _ => None,
     }
 }
@@ -185,7 +185,7 @@ pub fn public_catalog() -> Value {
             "title": "检测诊断",
             "group": "model",
             "description": "定位漏检、错分类、重复框和定位偏差。",
-            "config": "model_diagnostics/config/config.yaml",
+            "config": "python/diagnostics/config/config.yaml",
             "fields": [
                 {
                     "key": "resource",
@@ -218,7 +218,7 @@ pub fn public_catalog() -> Value {
             "title": "模型可视化",
             "group": "model",
             "description": "查看特征图、CAM 和检测阶段追踪。",
-            "config": "model_visualization/config/config.yaml",
+            "config": "python/visualization/config/config.yaml",
             "fields": [
                 {
                     "key": "resource",
@@ -250,7 +250,7 @@ pub fn public_catalog() -> Value {
             "title": "性能测速",
             "group": "model",
             "description": "比较 PyTorch、TensorRT 和模型输出一致性。",
-            "config": "speed_test/benchmark_config.yaml",
+            "config": "python/benchmark/config.yaml",
             "fields": [
                 {
                     "key": "backend",

@@ -342,6 +342,10 @@ pub fn build_tool_environment(executable: &Path, runtime_root: &Path) -> BTreeMa
     };
 
     prepend_env_path(&mut env_map, "PYTHONPATH", &root_norm);
+    let python_root = root_norm.join("python");
+    if python_root.is_dir() {
+        prepend_env_path(&mut env_map, "PYTHONPATH", &python_root);
+    }
     if let Some(exe_dir) = exe_norm.parent() {
         prepend_env_path(&mut env_map, &path_key, exe_dir);
 

@@ -9,8 +9,8 @@
   - `diagnose-eval`：框架无关目标检测诊断引擎（支持 Canonical / COCO / Ultralytics YAML，O(N) 互斥误差归因、阈值扫描、重叠对分析）
 - **`crates/vtools-desktop` (`vtools-desktop.exe`)**：原生轻量级桌面工作台，完全替代 `PySide6`（379 MB Qt WebEngine）+ `PyInstaller`：
   - `tao` + `wry`：复用系统自带 Edge WebView2（Windows）或 WebKitGTK（Linux）
-  - `axum` + `rust-embed`：本地 `127.0.0.1` 随机端口 + 会话 Token 鉴权，直接内存内嵌已构建的 React 前端 `vtools_ui/webapp/frontend/dist`
-  - **内置 `vtools-core` 执行**：`dataset_quality`、`data/resize`、`data/filename` 与纯预测文件 `diagnostics` 直接由内置 Rust 引擎通过 `--run-core` 子进程执行，无需外部 Python；PyTorch / Ultralytics / Grad-CAM / TensorRT / K230 / NDJSON 仍自动调用用户选择的外部 Python / `uv` / Conda 环境
+  - `axum` + `rust-embed`：本地 `127.0.0.1` 随机端口 + 会话 Token 鉴权，直接内存内嵌已构建的 React 前端 `frontend/dist`
+  - **内置 `vtools-core` 执行**：`dataset_quality`、`data/resize`、`data/filename` 与纯预测文件 `diagnostics` 直接由内置 Rust 引擎通过 `--run-core` 子进程执行，无需外部 Python；PyTorch / Ultralytics / Grad-CAM / TensorRT / K230 / NDJSON / 视频抽帧统一通过 `python/cli.py` 调用用户选择的外部 Python / `uv` / Conda 环境
   - **双通道日志系统**：终端 + `<state_dir>/logs/vtools.log.YYYY-MM-DD` 按日滚动日志（`tracing` + `tracing-appender`），每次任务独立落盘 `<state_dir>/logs/<run_id>.log`
 
 ## 构建方式

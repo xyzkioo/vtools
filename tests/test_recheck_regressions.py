@@ -1,9 +1,9 @@
 from pathlib import Path
 import unittest
 
-from model_visualization.run_visualization import _logical_image_id
-from model_diagnostics.diagnostics.engine import _ultralytics_image_id
-from model_diagnostics.diagnostics.engine import _find_image
+from visualization.runner import _logical_image_id
+from diagnostics.engine import _ultralytics_image_id
+from diagnostics.engine import _find_image
 
 
 class ReviewRegressions(unittest.TestCase):

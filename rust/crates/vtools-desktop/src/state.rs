@@ -85,16 +85,12 @@ fn check_writable(dir: &Path) -> Result<()> {
 fn find_repo_root(start: &Path) -> Option<(PathBuf, bool)> {
     let mut cur = Some(start);
     while let Some(dir) = cur {
-        if dir.join("run_tools.py").is_file() && dir.join("model_diagnostics").is_dir() {
+        if dir.join("python").join("cli.py").is_file() {
             return Some((clean_path(dir), false));
         }
         let bundled = dir.join("tool-sources");
-        if bundled.join("run_tools.py").is_file() {
+        if bundled.join("python").join("cli.py").is_file() {
             return Some((clean_path(&bundled), true));
-        }
-        let internal_bundled = dir.join("_internal").join("tool-sources");
-        if internal_bundled.join("run_tools.py").is_file() {
-            return Some((clean_path(&internal_bundled), true));
         }
         cur = dir.parent();
     }

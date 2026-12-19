@@ -394,11 +394,7 @@ impl TaskManager {
                         .results_root_path(&settings.results_root)
                         .join("dataset_quality")
                 } else {
-                    self.paths
-                        .root_dir
-                        .join("model_diagnostics")
-                        .join("runs")
-                        .join("dataset_quality")
+                    self.paths.root_dir.join("runs").join("dataset_quality")
                 };
                 fs::create_dir_all(&default_out)?;
                 args.push("--output-root".to_string());
@@ -434,21 +430,17 @@ impl TaskManager {
 
             let is_native_rust = tool_id == "data" && matches!(variant_id, "resize" | "filename");
             let mut args: Vec<String> = if is_native_rust {
-                vec![
-                    "--run-core".to_string(),
-                    if variant_id == "resize" {
-                        "image-resize".to_string()
-                    } else {
-                        "filename-convert".to_string()
-                    },
-                ]
+                vec!["--run-core".to_string(), variant.cli_tool.to_string()]
             } else {
-                vec![self
-                    .paths
-                    .root_dir
-                    .join(variant.script)
-                    .to_string_lossy()
-                    .to_string()]
+                vec![
+                    self.paths
+                        .root_dir
+                        .join("python")
+                        .join("cli.py")
+                        .to_string_lossy()
+                        .to_string(),
+                    variant.cli_tool.to_string(),
+                ]
             };
 
             for field in variant.fields {
@@ -541,14 +533,15 @@ impl TaskManager {
 
         // 3. Environment check
         if tool_id == "environment" {
-            let script = self
+            let cli_script = self
                 .paths
                 .root_dir
-                .join("env_test/check_install.py")
+                .join("python")
+                .join("cli.py")
                 .to_string_lossy()
                 .to_string();
-            self.verify_script_exists(&script)?;
-            let mut args = vec![script];
+            self.verify_script_exists(&cli_script)?;
+            let mut args = vec![cli_script, "env-check".to_string()];
             if let Some(src) = values.get("source").and_then(val_to_string) {
                 args.push("--source".to_string());
                 args.push(self.paths.project_path(&src).to_string_lossy().to_string());
@@ -717,7 +710,7 @@ impl TaskManager {
                     {
                         resolve_config_relative(&effective_cfg_path, config_data, &run_root)
                     } else {
-                        self.paths.root_dir.join("model_diagnostics").join("runs")
+                        self.paths.root_dir.join("runs").join("diagnostics")
                     };
                     fs::create_dir_all(&run_parent)?;
                     let out_dir = run_parent.join(visible_run_name(&run_parent));
@@ -762,44 +755,26 @@ impl TaskManager {
             String::new()
         };
 
-        let mut args: Vec<String> = if backend == "all" {
-            vec![
-                self.paths
-                    .root_dir
-                    .join("speed_test/run_all.py")
-                    .to_string_lossy()
-                    .to_string(),
-                "--config".to_string(),
-                loaded.path.clone(),
-            ]
-        } else if backend == "checkpoint" {
-            vec![
-                self.paths
-                    .root_dir
-                    .join("speed_test/inspect_checkpoint.py")
-                    .to_string_lossy()
-                    .to_string(),
-                "--config".to_string(),
-                loaded.path.clone(),
-            ]
+        let cli_script = self
+            .paths
+            .root_dir
+            .join("python")
+            .join("cli.py")
+            .to_string_lossy()
+            .to_string();
+        let cli_subcommand = if backend == "all" {
+            "benchmark-all"
+        } else if !backend.is_empty() {
+            backend.as_str()
         } else {
-            let entry = if backend.is_empty() {
-                default_entry_for_tool(tool_id).unwrap_or(tool_id)
-            } else {
-                backend.as_str()
-            };
-            vec![
-                self.paths
-                    .root_dir
-                    .join("run_tools.py")
-                    .to_string_lossy()
-                    .to_string(),
-                "--tool".to_string(),
-                entry.to_string(),
-                "--config".to_string(),
-                loaded.path.clone(),
-            ]
+            default_entry_for_tool(tool_id).unwrap_or(tool_id)
         };
+        let mut args: Vec<String> = vec![
+            cli_script,
+            cli_subcommand.to_string(),
+            "--config".to_string(),
+            loaded.path.clone(),
+        ];
 
         if let Some(res) = values.get("resource").and_then(val_to_string) {
             let res_path = self.paths.project_path(&res).to_string_lossy().to_string();
