@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity, ArrowRight, BarChart3, Boxes, CheckCircle2, ChevronDown, Clock3,
   FileCode2, FileImage, FileText, Folder, FolderOpen, HardDrive, Home, Layers3,
-  LoaderCircle, Play, RefreshCw, Search, Settings2, ShieldCheck, Square,
+  Play, RefreshCw, Search, Settings2, ShieldCheck, Square,
   TerminalSquare, WandSparkles, X, AlertCircle, Database, Copy, ZoomIn, ZoomOut,
   Maximize2, RotateCcw,
 } from 'lucide-react'

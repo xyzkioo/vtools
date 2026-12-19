@@ -230,11 +230,6 @@ def compact_error(stderr: str, stdout: str = "", limit: int = 3000) -> str:
     return text or "未返回错误信息"
 
 
-def format_versions(info: Dict[str, Any]) -> str:
-    versions = info.get("versions") or {}
-    return ", ".join(f"{key}={value}" for key, value in versions.items() if value) or "未读取到版本"
-
-
 def run_import_probe(
     module_name: str,
     distribution_name: str,

@@ -14,7 +14,7 @@ use wry::{WebContext, WebViewBuilder};
 
 use crate::state::APP_VERSION;
 
-const APP_ICON_ICO: &[u8] = include_bytes!("../../../../packaging/vtools.ico");
+const APP_ICON_ICO: &[u8] = include_bytes!("../assets/vtools.ico");
 
 #[derive(Debug)]
 enum UserEvent {

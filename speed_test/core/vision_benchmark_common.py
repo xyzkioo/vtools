@@ -687,22 +687,6 @@ def create_adapter(spec: str, task: str = "detect", conf: float = 0.25, iou: flo
     return ModuleAdapter(_module_from_spec(spec), spec)
 
 
-def parse_model_specs(values: list[str]) -> list[ModelSpec]:
-    specs: list[ModelSpec] = []
-    for value in values:
-        if "=" not in value:
-            path = Path(value).expanduser()
-            specs.append(ModelSpec(path.stem, path))
-            continue
-        name, raw_path = value.split("=", 1)
-        if not name.strip() or not raw_path.strip():
-            raise ValueError(f"模型参数格式应为 NAME=PATH，收到：{value}")
-        specs.append(ModelSpec(name.strip(), Path(raw_path).expanduser()))
-    if not specs:
-        raise ValueError("至少提供一个 --model NAME=PATH")
-    return specs
-
-
 def load_image_or_source(source: Optional[str]) -> Any:
     """读取单张图片到内存；视频、目录和非图片路径原样交给 adapter。"""
     if source is None:

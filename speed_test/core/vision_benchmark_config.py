@@ -254,9 +254,3 @@ def get_model_entries(
     if not entries:
         raise ValueError("没有启用的模型，请在 benchmark_config.yaml 的 models 中添加模型")
     return entries
-
-
-def config_path_value(config: dict[str, Any], section: str, key: str, fallback: Any = None) -> Any:
-    """安全读取 section/key，方便入口脚本处理可选配置。"""
-    value = config.get(section, {})
-    return value.get(key, fallback) if isinstance(value, dict) else fallback
