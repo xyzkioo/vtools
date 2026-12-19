@@ -17,3 +17,7 @@ vtools_ui/webapp/frontend/node_modules/
 **/results/
 **/reports/
 **/store/
+rust/target/
+!rust/Cargo.lock
+logs/
+*.exe

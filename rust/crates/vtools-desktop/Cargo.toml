@@ -1,0 +1,43 @@
+[package]
+name = "vtools-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Native lightweight Rust desktop workbench for vtools (tao + wry WebView2 + axum + embedded React UI + built-in vtools-core)"
+
+[[bin]]
+name = "vtools-desktop"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+arboard = { version = "3", default-features = false }
+axum = { version = "0.8", features = ["query"] }
+chrono = "0.4"
+clap = { version = "4", features = ["derive"] }
+image = { version = "0.25", default-features = false, features = ["ico", "png"] }
+mime_guess = "2"
+open = "5"
+regex = "1"
+rfd = "0.15"
+rust-embed = "8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+sha2 = "0.10"
+tao = "0.32"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util", "net", "sync", "time", "signal"] }
+tracing = "0.1"
+tracing-appender = "0.2"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "chrono"] }
+uuid = { version = "1", features = ["v4"] }
+vtools-core = { path = "../vtools-core" }
+walkdir = "2"
+wry = "0.50"
+
+[target.'cfg(windows)'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["json", "native-tls"] }
+
+[target.'cfg(not(windows))'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "logging", "std", "tls12"] }
