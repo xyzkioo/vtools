@@ -2,6 +2,7 @@
 members = [
     "crates/vtools-core",
     "crates/vtools-desktop",
+    "crates/vtools-xtask",
 ]
 resolver = "2"
 

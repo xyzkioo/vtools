@@ -1,0 +1,219 @@
+name: CI & Dual-Platform Release
+
+on:
+  push:
+    branches: [main, rust]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Linux desktop build deps
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libsoup-3.0-dev \
+            libjavascriptcoregtk-4.1-dev \
+            libxdo-dev \
+            dpkg-dev \
+            pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Build frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Run Rust workspace tests
+        working-directory: rust
+        run: cargo test --workspace
+
+      - name: Run stdlib Python CLI entrypoint checks
+        run: python -m unittest tests.test_direct_entrypoints tests.test_ultralytics_pure -v
+
+  package-windows:
+    name: Package Windows Installer
+    needs: verify
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Build frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build release binaries
+        working-directory: rust
+        run: cargo build --release -p vtools-core -p vtools-desktop
+
+      - name: Ensure Inno Setup 6
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ISCC.exe -ErrorAction SilentlyContinue) -and -not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --no-progress -y
+          }
+
+      - name: Bundle and build Windows installer
+        working-directory: rust
+        run: |
+          cargo xtask bundle
+          cargo xtask installer
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vtools-windows-x64
+          path: |
+            dist/vtools-*-windows-x64-setup.exe
+            dist/vtools-*-windows-x64-setup.exe.sha256
+          if-no-files-found: error
+
+  package-linux:
+    name: Package Linux .deb
+    needs: verify
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Linux desktop build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libsoup-3.0-dev \
+            libjavascriptcoregtk-4.1-dev \
+            libxdo-dev \
+            dpkg-dev \
+            pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Build frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build release binaries
+        working-directory: rust
+        run: cargo build --release -p vtools-core -p vtools-desktop
+
+      - name: Bundle and build Debian package
+        working-directory: rust
+        run: |
+          cargo xtask bundle
+          cargo xtask deb --arch amd64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vtools-linux-amd64
+          path: |
+            dist/vtools_*_amd64.deb
+            dist/vtools_*_amd64.deb.sha256
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [package-windows, package-linux]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Verify tag matches workspace version and extract notes
+        id: meta
+        run: |
+          TAG_VER="${GITHUB_REF_NAME#v}"
+          CARGO_VER="$(python3 -c 'import re,pathlib; t=pathlib.Path("rust/Cargo.toml").read_text(encoding="utf-8"); m=re.search(r"(?m)^\[workspace\.package\][\s\S]*?^version\s*=\s*\"([^\"]+)\"", t); print(m.group(1))')"
+          echo "Tag version: $TAG_VER | Cargo version: $CARGO_VER"
+          if [ "$TAG_VER" != "$CARGO_VER" ]; then
+            echo "ERROR: tag version ($TAG_VER) != rust/Cargo.toml version ($CARGO_VER)" >&2
+            exit 1
+          fi
+          python3 - "$TAG_VER" <<'PY'
+          import pathlib, re, sys
+          ver = sys.argv[1]
+          text = pathlib.Path("VERSION.md").read_text(encoding="utf-8")
+          pat = re.compile(rf"^###\s+v{re.escape(ver)}\b.*?(?=^###\s+v|\Z)", re.M | re.S)
+          m = pat.search(text)
+          body = m.group(0).strip() if m else f"vtools v{ver}"
+          pathlib.Path("release-notes.md").write_text(body + "\n", encoding="utf-8")
+          PY
+          ls -lh release-assets
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          body_path: release-notes.md
+          files: |
+            release-assets/*.exe
+            release-assets/*.exe.sha256
+            release-assets/*.deb
+            release-assets/*.deb.sha256
+          draft: false
+          prerelease: false

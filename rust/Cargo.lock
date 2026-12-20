@@ -4341,6 +4341,7 @@ dependencies = [
  "clap",
  "csv",
  "fast_image_resize",
+ "flate2",
  "image",
  "rayon",
  "serde",
@@ -4381,6 +4382,18 @@ dependencies = [
  "vtools-core",
  "walkdir",
  "wry",
+]
+
+[[package]]
+name = "vtools-xtask"
+version = "0.6.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "regex",
+ "serde_json",
+ "sha2 0.10.9",
+ "walkdir",
 ]
 
 [[package]]

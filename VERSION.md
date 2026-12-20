@@ -2,11 +2,18 @@
 
 ## 当前版本
 
-- 当前版本：`0.5.15`
-- 更新批次：`2026.12.13`
-- 功能标识：`runtime-correctness`
-- 版本性质：任务运行与输出修复
+- 当前版本：`0.6.0`
+- 更新批次：`2026.12.20`
+- 功能标识：`rust-workbench-and-closed-loop-tools`
+- 版本性质：Rust 三层架构打包发布与四大效率闭环上线
 - 适用仓库：`xyzkioo/vtools`
+
+### v0.6.0
+
+- **打包与自动发布 (`cargo xtask` + GitHub Actions)**：新增 `rust/crates/vtools-xtask`（`sync-version` / `bundle` / `installer` / `deb`）、新架构 `packaging/vtools.iss`（升级自动清理旧 PyInstaller `_internal/` 并保留 `user-data/`）与双平台 CI/Release 工作流 `.github/workflows/ci-and-release.yml`。
+- **K230 Edge-Studio (`k230-studio`)**：集成 ONNX KPU 算子预检、DFL 非尾轴 Softmax 自动改写为 `Softmax(axis=-1) + MatMul`（并校验数值一致性）、`.kmodel` v7 模块与 KPU/StackVM 字节占比审计，以及 CanMV K230 串口自动推包与分阶段测速。`py2kmodel` 默认启用 DFL 尾轴优化。
+- **视频智能抽帧与数据集感知泄漏检查 (`vtools-core`)**：新增 `perceptual.rs`（dHash 64 位感知哈希 + Laplacian 清晰度方差）与 `video-extract`（FFmpeg 流式窗口最清晰帧挑选、相似帧去重、防撞名合并与 `ingest_manifest.json`），`dataset-check` 新增跨划分视觉相似帧泄漏（`split_leak_near_duplicate`）与模糊预警（`blurry_image`）；Python `video/frame_extractor.py` 同步支持同名参数。
+- **空间与权重管家 & Ultralytics 纯净护盾**：新增 `workspace-clean`（只读预演默认，扫描临时目录/残片、混入 `runs/` 的虚拟环境、重复 zip，并支持 NTFS/POSIX 同卷权重硬链接消重）、`pt-inspect`（纯 Rust 秒级扫描 `.pt` pickle 自定义模块并在运行前自动挂载/拦截缺失依赖），以及 `runtime/ultralytics_pure.py` + `slim-ultralytics`（默认注入离线防自动 `pip install` 环境变量、拦截旧版 Fork 自动联网装包并补充本地中文字体回退）。
 
 ### v0.5.15
 

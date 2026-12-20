@@ -43,6 +43,22 @@ pub const TRANSFORM_VARIANTS: &[VariantSpec] = &[
         ],
     },
     VariantSpec {
+        id: "k230_studio",
+        title: "K230 编译与真机调优",
+        cli_tool: "k230-studio",
+        fields: &[
+            VariantFieldSpec { key: "input", label: "输入模型（.pt/.onnx/.kmodel）", kind: "file", flag: "--input", required: true },
+            VariantFieldSpec { key: "output", label: "输出目录", kind: "dir", flag: "--output-dir", required: false },
+            VariantFieldSpec { key: "calib", label: "校准图片目录", kind: "dir", flag: "--calib-dir", required: false },
+            VariantFieldSpec { key: "size", label: "输入尺寸", kind: "number", flag: "--size", required: false },
+            VariantFieldSpec { key: "samples", label: "校准样本数", kind: "number", flag: "--samples", required: false },
+            VariantFieldSpec { key: "port", label: "真机串口（可选，如 COM7 或 auto）", kind: "text", flag: "--port", required: false },
+            VariantFieldSpec { key: "optimize_dfl", label: "自动改写 DFL 尾轴加速", kind: "bool", flag: "--optimize-dfl", required: false },
+            VariantFieldSpec { key: "audit_only", label: "仅审计/改写不量化", kind: "bool", flag: "--audit-only", required: false },
+            VariantFieldSpec { key: "no_camera", label: "真机仅测纯 KPU（不开摄像头）", kind: "bool", flag: "--no-camera", required: false },
+        ],
+    },
+    VariantSpec {
         id: "validate",
         title: "ONNX / kmodel 校验",
         cli_tool: "kmodel-validate",
@@ -59,15 +75,19 @@ pub const TRANSFORM_VARIANTS: &[VariantSpec] = &[
 pub const DATA_VARIANTS: &[VariantSpec] = &[
     VariantSpec {
         id: "video",
-        title: "视频抽帧",
+        title: "视频智能抽帧",
         cli_tool: "video-extract",
         fields: &[
             VariantFieldSpec { key: "input", label: "视频文件或目录", kind: "file_or_dir", flag: "--input", required: true },
             VariantFieldSpec { key: "output", label: "输出目录", kind: "dir", flag: "--output-dir", required: false },
-            VariantFieldSpec { key: "every_n", label: "每隔 N 帧", kind: "number", flag: "--every-n", required: true },
+            VariantFieldSpec { key: "every_n", label: "窗口帧数 / 每隔 N 帧", kind: "number", flag: "--every-n", required: true },
             VariantFieldSpec { key: "start", label: "起始帧", kind: "number", flag: "--start-frame", required: false },
             VariantFieldSpec { key: "end", label: "结束帧", kind: "number", flag: "--end-frame", required: false },
+            VariantFieldSpec { key: "prefix", label: "命名前缀（防撞名合并）", kind: "text", flag: "--prefix", required: false },
             VariantFieldSpec { key: "extension", label: "输出格式", kind: "select:.jpg|.png", flag: "--extension", required: false },
+            VariantFieldSpec { key: "smart", label: "智能去糊与相似帧消重", kind: "bool", flag: "--smart", required: false },
+            VariantFieldSpec { key: "dedup_hamming", label: "相似帧汉明距离阈值", kind: "number", flag: "--dedup-hamming", required: false },
+            VariantFieldSpec { key: "min_sharpness", label: "最低清晰度阈值", kind: "number", flag: "--min-sharpness", required: false },
             VariantFieldSpec { key: "recursive", label: "递归目录", kind: "bool", flag: "--recursive", required: false },
             VariantFieldSpec { key: "overwrite", label: "覆盖已有帧", kind: "bool", flag: "--overwrite", required: false },
         ],
@@ -108,10 +128,46 @@ pub const DATA_VARIANTS: &[VariantSpec] = &[
     },
 ];
 
+pub const GUARD_VARIANTS: &[VariantSpec] = &[
+    VariantSpec {
+        id: "clean",
+        title: "开发垃圾与重复权重清理",
+        cli_tool: "workspace-clean",
+        fields: &[
+            VariantFieldSpec { key: "root", label: "扫描目录", kind: "dir", flag: "--root", required: true },
+            VariantFieldSpec { key: "output_root", label: "报告输出目录", kind: "dir", flag: "--output-root", required: false },
+            VariantFieldSpec { key: "clean_temps", label: "清理残留临时目录与残片", kind: "bool", flag: "--clean-temps", required: false },
+            VariantFieldSpec { key: "clean_run_venvs", label: "清理 runs/ 内嵌虚拟环境", kind: "bool", flag: "--clean-run-venvs", required: false },
+            VariantFieldSpec { key: "clean_redundant_zips", label: "删除与解压目录重复的 zip", kind: "bool", flag: "--clean-redundant-zips", required: false },
+            VariantFieldSpec { key: "hardlink_weights", label: "相同权重硬链接消重", kind: "bool", flag: "--hardlink-weights", required: false },
+            VariantFieldSpec { key: "apply", label: "实际执行清理/硬链接（关闭时仅扫描生成报告）", kind: "bool", flag: "--apply", required: false },
+        ],
+    },
+    VariantSpec {
+        id: "pt_inspect",
+        title: "PyTorch 权重模块秒级预检",
+        cli_tool: "pt-inspect",
+        fields: &[
+            VariantFieldSpec { key: "weights", label: "PyTorch 权重（.pt/.pth）", kind: "file", flag: "--weights", required: true },
+            VariantFieldSpec { key: "search_root", label: "附加模块搜索目录（可选）", kind: "dir", flag: "--search-root", required: false },
+        ],
+    },
+    VariantSpec {
+        id: "slim_fork",
+        title: "Ultralytics Fork 纯净精简",
+        cli_tool: "slim-ultralytics",
+        fields: &[
+            VariantFieldSpec { key: "repo", label: "Ultralytics Fork 目录", kind: "dir", flag: "--repo", required: true },
+            VariantFieldSpec { key: "apply", label: "实际写入精简补丁（自动备份）", kind: "bool", flag: "--apply", required: false },
+        ],
+    },
+];
+
 pub fn find_variant(tool_id: &str, variant_id: &str) -> Option<&'static VariantSpec> {
     let list = match tool_id {
         "transform" => TRANSFORM_VARIANTS,
         "data" => DATA_VARIANTS,
+        "workspace_guard" => GUARD_VARIANTS,
         _ => return None,
     };
     list.iter().find(|v| v.id == variant_id)
@@ -293,15 +349,16 @@ pub fn public_catalog() -> Value {
             "variants": {
                 "ndjson": variant_json(&TRANSFORM_VARIANTS[0], json!({})),
                 "kmodel": variant_json(&TRANSFORM_VARIANTS[1], json!({"size": "320", "samples": "200"})),
-                "validate": variant_json(&TRANSFORM_VARIANTS[2], json!({"size": "320", "normalize": true}))
+                "k230_studio": variant_json(&TRANSFORM_VARIANTS[2], json!({"size": "320", "samples": "64", "optimize_dfl": true, "audit_only": false, "no_camera": false})),
+                "validate": variant_json(&TRANSFORM_VARIANTS[3], json!({"size": "320", "normalize": true}))
             }
         },
         "data": {
             "title": "数据工具",
             "group": "utility",
-            "description": "图片批量缩放和文件名转换由内置 Rust 引擎多线程高速执行；视频抽帧调用外部 Python。",
+            "description": "视频智能抽帧（有 FFmpeg 时直走内置 Rust 引擎去糊+消重）、图片批量缩放和文件名转换均由内置 Rust 引擎多线程高速执行。",
             "variants": {
-                "video": variant_json(&DATA_VARIANTS[0], json!({"every_n": "8", "start": "0", "extension": ".jpg"})),
+                "video": variant_json(&DATA_VARIANTS[0], json!({"every_n": "8", "start": "0", "extension": ".jpg", "smart": true, "dedup_hamming": "4", "min_sharpness": "25"})),
                 "resize": variant_json(&DATA_VARIANTS[1], json!({"width": "1024", "height": "1024", "mode": "fit", "format": "same"})),
                 "filename": variant_json(&DATA_VARIANTS[2], json!({"dataset": "auto", "template": "{index:04d}_{stem}", "start": "0"}))
             }
@@ -309,7 +366,7 @@ pub fn public_catalog() -> Value {
         "dataset_quality": {
             "title": "数据集质量检查",
             "group": "utility",
-            "description": "训练前检查坏图、标签、尺寸、重复图片和数据划分泄漏；由内置 Rust 引擎多线程执行，无需外部 Python。",
+            "description": "训练前检查坏图、标签、尺寸、精确重复、感知相似帧泄漏与模糊图；由内置 Rust 引擎多线程执行，无需外部 Python。",
             "fields": [
                 {
                     "key": "data",
@@ -330,8 +387,32 @@ pub fn public_catalog() -> Value {
                     "kind": "number",
                     "default": 8,
                     "hint": "设为 0 可关闭抽样图；问题明细仍会写入 CSV。"
+                },
+                {
+                    "key": "near_dup_hamming",
+                    "label": "感知相似帧汉明距离阈值",
+                    "kind": "number",
+                    "default": 4,
+                    "hint": "0 关闭；默认 4 可检出 train/val 同源视频抽帧造成的视觉相似泄漏。"
+                },
+                {
+                    "key": "min_sharpness",
+                    "label": "模糊检测清晰度阈值",
+                    "kind": "number",
+                    "default": 0,
+                    "hint": "0 关闭；例如填 25 可预警运动模糊或失焦图片。"
                 }
             ]
+        },
+        "workspace_guard": {
+            "title": "空间与权重管家",
+            "group": "system",
+            "description": "工作区垃圾/重复权重硬链接消重、PyTorch 权重自定义模块秒级预检、Ultralytics Fork 纯净精简。",
+            "variants": {
+                "clean": variant_json(&GUARD_VARIANTS[0], json!({"clean_temps": true, "clean_run_venvs": true, "clean_redundant_zips": false, "hardlink_weights": true, "apply": false})),
+                "pt_inspect": variant_json(&GUARD_VARIANTS[1], json!({})),
+                "slim_fork": variant_json(&GUARD_VARIANTS[2], json!({"apply": false}))
+            }
         },
         "environment": {
             "title": "环境检查",

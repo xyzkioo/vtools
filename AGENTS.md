@@ -34,12 +34,14 @@ Ultralytics Fork 是同级独立仓库，不属于 `vtools` 的源码提交范�
 | 功能 | 入口 | 默认配置 |
 | --- | --- | --- |
 | 桌面工作台 | `rust/target/release/vtools-desktop.exe`（支持 `--browser` / `--headless` / `--install-check`） | 内嵌前端与 `vtools-core` |
-| Rust 离线加速 CLI | `rust/target/release/vtools-core.exe <dataset-check\|image-resize\|filename-convert\|diagnose-eval>` | — |
+| Rust 离线加速 CLI | `rust/target/release/vtools-core.exe <dataset-check\|image-resize\|filename-convert\|diagnose-eval\|video-extract\|pt-inspect\|workspace-clean>` | — |
+| 统一打包工具 | `cd rust && cargo xtask <sync-version\|bundle\|installer\|deb>` | `dist/` |
 | 统一 Python ML 入口 | `python python/cli.py <tool> [args...]` | 各工具默认配置 |
 | 检测诊断 | `python python/cli.py diagnostics` | `python/diagnostics/config/config.yaml` |
 | 模型可视化 | `python python/cli.py visualization` | `python/visualization/config/config.yaml` |
 | 性能测速与一致性 | `python python/cli.py <pytorch\|tensorrt\|consistency\|benchmark-all\|checkpoint>` | `python/benchmark/config.yaml` |
-| 数据与 K230 转换 | `python python/cli.py <ndjson-to-yolo\|py2kmodel\|kmodel-validate\|video-extract>` | — |
+| 数据与 K230 转换 | `python python/cli.py <ndjson-to-yolo\|py2kmodel\|k230-studio\|kmodel-validate\|video-extract>` | — |
+| Ultralytics 纯净精简 | `python python/cli.py slim-ultralytics` | 默认只读预演 |
 | 环境检验 | `python python/cli.py env-check` | — |
 
 ## 验证命令

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use walkdir::WalkDir;
 
+use crate::perceptual::{compute_dhash64, compute_laplacian_sharpness, hamming_distance};
 use crate::util::{atomic_write_bytes, atomic_write_text, clean_abs_path, next_run_dir, sha256_hex};
 
 pub const BBOX_BOUNDARY_TOLERANCE: f64 = 1e-6;
@@ -32,6 +33,8 @@ pub struct DatasetCheckArgs {
     pub data: PathBuf,
     pub output_root: Option<PathBuf>,
     pub sample_count: usize,
+    pub near_dup_hamming: u32,
+    pub min_sharpness: f64,
 }
 
 #[derive(Debug, Clone)]
@@ -47,6 +50,7 @@ struct PerImageResult {
     split: String,
     image_path: PathBuf,
     digest: Option<String>,
+    dhash: Option<u64>,
     issues: Vec<AuditIssue>,
     class_counts: HashMap<i64, usize>,
     image_size_bucket: Option<&'static str>,
@@ -264,7 +268,13 @@ pub fn run_dataset_check(args: &DatasetCheckArgs) -> Result<AuditOutcome> {
     };
     let run_dir = next_run_dir(&output_root)?;
 
-    match audit(&data_yaml, &run_dir, args.sample_count) {
+    match audit_with_options(
+        &data_yaml,
+        &run_dir,
+        args.sample_count,
+        args.near_dup_hamming,
+        args.min_sharpness,
+    ) {
         Ok(summary) => {
             let has_errors = summary
                 .get("severity_counts")
@@ -310,6 +320,16 @@ pub fn run_dataset_check(args: &DatasetCheckArgs) -> Result<AuditOutcome> {
 }
 
 pub fn audit(data_yaml: &Path, run_dir: &Path, sample_count: usize) -> Result<Value> {
+    audit_with_options(data_yaml, run_dir, sample_count, 4, 0.0)
+}
+
+pub fn audit_with_options(
+    data_yaml: &Path,
+    run_dir: &Path,
+    sample_count: usize,
+    near_dup_hamming: u32,
+    min_sharpness: f64,
+) -> Result<Value> {
     let yaml_text = fs::read_to_string(data_yaml)
         .with_context(|| format!("无法读取 YAML: {}", data_yaml.display()))?;
     let yaml_val: serde_yaml::Value = serde_yaml::from_str(&yaml_text)
@@ -417,6 +437,7 @@ pub fn audit(data_yaml: &Path, run_dir: &Path, sample_count: usize) -> Result<Va
                 &classes,
                 item.sample_name.as_deref(),
                 &preview_dir,
+                min_sharpness,
             )
         })
         .collect();
@@ -426,6 +447,7 @@ pub fn audit(data_yaml: &Path, run_dir: &Path, sample_count: usize) -> Result<Va
     let mut image_splits: BTreeMap<PathBuf, BTreeSet<String>> = BTreeMap::new();
     let mut hash_order: Vec<String> = Vec::new();
     let mut hash_images: HashMap<String, Vec<(String, PathBuf)>> = HashMap::new();
+    let mut hash_dhash: HashMap<String, Option<u64>> = HashMap::new();
     let mut class_counts: BTreeMap<i64, usize> = classes.keys().map(|&k| (k, 0)).collect();
     let mut image_sizes: BTreeMap<String, usize> = BTreeMap::new();
     let mut box_sizes: BTreeMap<String, usize> = BTreeMap::new();
@@ -441,9 +463,10 @@ pub fn audit(data_yaml: &Path, run_dir: &Path, sample_count: usize) -> Result<Va
         issues.extend(res.issues);
         if let Some(digest) = res.digest {
             let entry = hash_images.entry(digest.clone()).or_insert_with(|| {
-                hash_order.push(digest);
+                hash_order.push(digest.clone());
                 Vec::new()
             });
+            hash_dhash.entry(digest).or_insert(res.dhash);
             entry.push((res.split.clone(), res.image_path.clone()));
         }
         if let Some(bucket) = res.image_size_bucket {
@@ -507,6 +530,56 @@ pub fn audit(data_yaml: &Path, run_dir: &Path, sample_count: usize) -> Result<Va
         }
     }
 
+    // Perceptual near-duplicate & cross-split video-frame leakage check
+    if near_dup_hamming > 0 {
+        let mut reps: Vec<(String, PathBuf, u64)> = Vec::new();
+        for digest in &hash_order {
+            if let (Some(Some(h)), Some(entries)) = (hash_dhash.get(digest), hash_images.get(digest)) {
+                if let Some((split, img)) = entries.first() {
+                    reps.push((split.clone(), img.clone(), *h));
+                }
+            }
+        }
+        let mut matched_parent: Vec<usize> = (0..reps.len()).collect();
+        for i in 0..reps.len() {
+            if matched_parent[i] != i {
+                continue;
+            }
+            let (ref split_i, ref img_i, h_i) = reps[i];
+            let img_i_str = clean_abs_path(img_i);
+            for j in (i + 1)..reps.len() {
+                if matched_parent[j] != j {
+                    continue;
+                }
+                let dist = hamming_distance(h_i, reps[j].2);
+                if dist <= near_dup_hamming {
+                    matched_parent[j] = i;
+                    let (ref split_j, ref img_j, _) = reps[j];
+                    let cross = split_j != split_i;
+                    issues.push(make_issue(
+                        "warning",
+                        if cross {
+                            "split_leak_near_duplicate"
+                        } else {
+                            "near_duplicate_image"
+                        },
+                        split_j,
+                        img_j,
+                        None,
+                        None,
+                        &if cross {
+                            format!(
+                                "与 {split_i}:{img_i_str} 视觉高度相似（dHash 汉明距离={dist}），疑似同源视频抽帧泄漏"
+                            )
+                        } else {
+                            format!("与 {split_i}:{img_i_str} 视觉高度相似（dHash 汉明距离={dist}）")
+                        },
+                    ));
+                }
+            }
+        }
+    }
+
     let mut issue_counts: BTreeMap<String, usize> = BTreeMap::new();
     let mut severity_counts: BTreeMap<String, usize> = BTreeMap::new();
     for item in &issues {
@@ -549,7 +622,9 @@ pub fn audit(data_yaml: &Path, run_dir: &Path, sample_count: usize) -> Result<Va
         "sample_images": samples,
         "thresholds": {
             "small_box_short_side_px": 16,
-            "extreme_aspect_ratio": 5
+            "extreme_aspect_ratio": 5,
+            "near_dup_hamming": near_dup_hamming,
+            "min_sharpness": min_sharpness
         }
     });
 
@@ -622,6 +697,7 @@ fn process_single_image(
     classes: &BTreeMap<i64, String>,
     sample_name: Option<&str>,
     preview_dir: &Path,
+    min_sharpness: f64,
 ) -> PerImageResult {
     let label_path = ultralytics_label_path(image_path, root);
     let mut issues = Vec::new();
@@ -687,7 +763,8 @@ fn process_single_image(
     }
 
     let rgb = decoded.to_rgb8();
-    if is_uniform_rgb(&rgb) {
+    let uniform = is_uniform_rgb(&rgb);
+    if uniform {
         issues.push(make_issue(
             "warning",
             "uniform_image",
@@ -697,6 +774,25 @@ fn process_single_image(
             None,
             "",
         ));
+    }
+    let dhash = if uniform {
+        None
+    } else {
+        Some(compute_dhash64(&rgb))
+    };
+    if !uniform && min_sharpness > 0.0 {
+        let sharpness = compute_laplacian_sharpness(&rgb);
+        if sharpness < min_sharpness {
+            issues.push(make_issue(
+                "warning",
+                "blurry_image",
+                split,
+                image_path,
+                Some(&label_path),
+                None,
+                &format!("清晰度={sharpness:.1} < {min_sharpness:.1}"),
+            ));
+        }
     }
 
     let short = width.min(height);
@@ -760,6 +856,7 @@ fn process_single_image(
         split: split.to_owned(),
         image_path: image_path.to_path_buf(),
         digest: Some(digest),
+        dhash,
         issues,
         class_counts,
         image_size_bucket: Some(image_size_bucket),
@@ -775,6 +872,7 @@ fn empty_result(split: &str, image_path: &Path, issues: Vec<AuditIssue>) -> PerI
         split: split.to_owned(),
         image_path: image_path.to_path_buf(),
         digest: None,
+        dhash: None,
         issues,
         class_counts: HashMap::new(),
         image_size_bucket: None,
@@ -1083,4 +1181,94 @@ fn write_issues_csv(path: &Path, issues: &[AuditIssue]) -> Result<()> {
         wtr.flush()?;
     }
     atomic_write_bytes(path, &buf)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    fn save_textured(path: &Path, brightness_shift: u8) {
+        let img = RgbImage::from_fn(128, 128, |x, y| {
+            let r = ((x * 255) / 128) as u8;
+            let g = ((y * 255) / 128) as u8;
+            let b = if (x / 16 + y / 16) % 2 == 0 { 40 } else { 210 };
+            Rgb([
+                r.saturating_add(brightness_shift),
+                g.saturating_add(brightness_shift),
+                b,
+            ])
+        });
+        img.save(path).unwrap();
+    }
+
+    #[test]
+    fn near_duplicate_cross_split_leak_detected_and_uniform_ignored() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+        fs::create_dir_all(root.join("images/train")).unwrap();
+        fs::create_dir_all(root.join("images/val")).unwrap();
+        fs::create_dir_all(root.join("labels/train")).unwrap();
+        fs::create_dir_all(root.join("labels/val")).unwrap();
+
+        save_textured(&root.join("images/train/a.png"), 0);
+        save_textured(&root.join("images/val/b.png"), 6);
+        fs::write(root.join("labels/train/a.txt"), "0 0.5 0.5 0.4 0.4\n").unwrap();
+        fs::write(root.join("labels/val/b.txt"), "0 0.5 0.5 0.4 0.4\n").unwrap();
+
+        // Uniform images in train & val must NOT trigger near-duplicate leakage
+        RgbImage::from_pixel(64, 64, Rgb([100, 100, 100]))
+            .save(root.join("images/train/u1.png"))
+            .unwrap();
+        RgbImage::from_pixel(64, 64, Rgb([120, 120, 120]))
+            .save(root.join("images/val/u2.png"))
+            .unwrap();
+        fs::write(root.join("labels/train/u1.txt"), "").unwrap();
+        fs::write(root.join("labels/val/u2.txt"), "").unwrap();
+
+        let yaml = root.join("data.yaml");
+        fs::write(
+            &yaml,
+            format!(
+                "path: {}\ntrain: images/train\nval: images/val\nnames: [obj]\n",
+                clean_abs_path(root)
+            ),
+        )
+        .unwrap();
+
+        let out_dir = root.join("report");
+        fs::create_dir_all(&out_dir).unwrap();
+        let summary = audit_with_options(&yaml, &out_dir, 0, 4, 0.0).unwrap();
+        assert_eq!(
+            summary["issue_counts"]["split_leak_near_duplicate"],
+            json!(1),
+            "summary={summary}"
+        );
+    }
+
+    #[test]
+    fn blurry_image_flagged_when_threshold_enabled() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+        fs::create_dir_all(root.join("images/val")).unwrap();
+        fs::create_dir_all(root.join("labels/val")).unwrap();
+        // Smooth gradient has very low Laplacian variance
+        RgbImage::from_fn(128, 128, |x, y| Rgb([(x / 2) as u8, (y / 2) as u8, 100]))
+            .save(root.join("images/val/smooth.png"))
+            .unwrap();
+        fs::write(root.join("labels/val/smooth.txt"), "").unwrap();
+        let yaml = root.join("data.yaml");
+        fs::write(
+            &yaml,
+            format!(
+                "path: {}\nval: images/val\nnames: [obj]\n",
+                clean_abs_path(root)
+            ),
+        )
+        .unwrap();
+        let out_dir = root.join("report");
+        fs::create_dir_all(&out_dir).unwrap();
+        let summary = audit_with_options(&yaml, &out_dir, 0, 4, 25.0).unwrap();
+        assert_eq!(summary["issue_counts"]["blurry_image"], json!(1));
+    }
 }

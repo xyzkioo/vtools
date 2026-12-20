@@ -3,4 +3,8 @@ pub mod dataset_check;
 pub mod diagnose_eval;
 pub mod filename_convert;
 pub mod image_resize;
+pub mod perceptual;
+pub mod pt_inspect;
 pub mod util;
+pub mod video_extract;
+pub mod workspace_clean;

@@ -322,11 +322,31 @@ fn prepend_env_path(env_map: &mut BTreeMap<String, String>, key: &str, value: &P
 
 /// Build a predictable environment for external Python tool subprocesses,
 /// matching `vtools_ui/process_environment.py`.
+#[allow(dead_code)]
 pub fn build_tool_environment(executable: &Path, runtime_root: &Path) -> BTreeMap<String, String> {
+    build_tool_environment_with_extra(executable, runtime_root, &[])
+}
+
+pub fn build_tool_environment_with_extra(
+    executable: &Path,
+    runtime_root: &Path,
+    extra_pythonpaths: &[PathBuf],
+) -> BTreeMap<String, String> {
     let mut env_map: BTreeMap<String, String> = env::vars().collect();
     env_map.insert("PYTHONUNBUFFERED".to_string(), "1".to_string());
     env_map.insert("PYTHONIOENCODING".to_string(), "utf-8".to_string());
     env_map.insert("PYTHONUTF8".to_string(), "1".to_string());
+
+    // Ultralytics pure-mode shield: block silent background pip installs and telemetry by default
+    for (k, v) in [
+        ("YOLO_AUTOINSTALL", "false"),
+        ("YOLO_OFFLINE", "true"),
+        ("ULTRALYTICS_SYNC", "false"),
+        ("WANDB_DISABLED", "true"),
+        ("COMET_DISABLE_AUTO_LOGGING", "1"),
+    ] {
+        env_map.entry(k.to_string()).or_insert_with(|| v.to_string());
+    }
 
     let exe_norm = normalize_no_symlink(executable);
     let root_norm = crate::state::clean_path(runtime_root);
@@ -345,6 +365,11 @@ pub fn build_tool_environment(executable: &Path, runtime_root: &Path) -> BTreeMa
     let python_root = root_norm.join("python");
     if python_root.is_dir() {
         prepend_env_path(&mut env_map, "PYTHONPATH", &python_root);
+    }
+    for extra in extra_pythonpaths {
+        if extra.is_dir() {
+            prepend_env_path(&mut env_map, "PYTHONPATH", extra);
+        }
     }
     if let Some(exe_dir) = exe_norm.parent() {
         prepend_env_path(&mut env_map, &path_key, exe_dir);

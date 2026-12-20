@@ -22,6 +22,8 @@ class DirectEntrypointTests(unittest.TestCase):
             ("tensorrt", "--list-modules"),
             ("benchmark-all", "--list-modules"),
             ("ndjson-to-yolo", "--help"),
+            ("k230-studio", "--help"),
+            ("slim-ultralytics", "--help"),
             ("env-check", "--help"),
             ("video-extract", "--help"),
         )

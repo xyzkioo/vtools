@@ -33,13 +33,16 @@ vtools/
 | 模块 | 执行引擎 | 说明 |
 | --- | --- | --- |
 | 桌面工作台 | **Rust (`vtools-desktop`)** | 原生系统 WebView2 / WebKitGTK + `axum` 本地 API + 内存内嵌前端 + 按日滚动 `tracing` 日志 |
-| 数据集质量检查 | **Rust (`vtools-core`)** | 多线程单次读取完成坏图、标签、尺寸、SHA-256 去重与划分泄漏审计，无需外部 Python |
+| 数据集质量检查 | **Rust (`vtools-core`)** | 多线程单次读取完成坏图、标签、尺寸、SHA-256 去重、dHash 感知相似帧泄漏与模糊审计 |
+| 视频智能抽帧 | **Rust (`vtools-core`) / Python** | FFmpeg（有则直走内置 Rust）或 OpenCV 窗口去糊、dHash 相似帧去重与防撞名合并 |
 | 图片批量缩放 | **Rust (`vtools-core`)** | 多线程 SIMD Lanczos3（`fit` / `stretch` / `crop`）、EXIF 校正、原子写入 |
 | 文件名转换 | **Rust (`vtools-core`)** | 自然排序、两阶段防环原子改名、YOLO 标签与 COCO JSON 同步备份 |
 | 检测诊断（已有预测） | **Rust (`vtools-core`)** | O(N) 互斥误差归因与阈值扫描（启用差图/HTML 或加载权重时自动切至 Python） |
+| 空间与权重管家 | **Rust (`vtools-core`)** | `workspace-clean` 开发垃圾审计与相同权重硬链接消重；`pt-inspect` 秒级预检 `.pt` 自定义模块 |
 | 模型可视化 | **Python (`python/cli.py visualization`)** | 指定层特征图、Grad-CAM / LayerCAM、检测头阶段追踪 |
 | 性能测速与一致性 | **Python (`python/cli.py pytorch / tensorrt / consistency / benchmark-all / checkpoint`)** | PyTorch / TensorRT 固定输入计时、显存、权重检查与输出一致性 |
-| 数据与 K230 转换 | **Python (`python/cli.py ndjson-to-yolo / py2kmodel / kmodel-validate / video-extract`)** | NDJSON 转 YOLO、K230 `.kmodel` 转换校验、视频抽帧 |
+| 数据与 K230 转换 | **Python (`python/cli.py ndjson-to-yolo / py2kmodel / k230-studio / kmodel-validate / video-extract`)** | NDJSON 转 YOLO、K230 `.kmodel` DFL 尾轴优化编译、kmodel v7 静态审计与串口真机测速 |
+| Ultralytics 纯净护盾 | **Rust + Python (`slim-ultralytics`)** | 默认关闭 `YOLO_AUTOINSTALL`/遥测并挂载中文字体；支持对本地 Fork 执行可逆纯净精简 |
 | 环境检查 | **Python (`python/cli.py env-check`)** | 验证所选 Python 的 PyTorch、Ultralytics Fork 实际导入路径与 CUDA |
 
 ## 快速开始

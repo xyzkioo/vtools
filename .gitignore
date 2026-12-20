@@ -27,5 +27,5 @@ outputs/
 logs/
 weights/
 build/
-dist/
+/dist/
 pip-*/

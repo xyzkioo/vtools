@@ -8,6 +8,9 @@ use crate::dataset_check::{run_dataset_check, DatasetCheckArgs};
 use crate::diagnose_eval::{run_diagnose_eval, DiagnoseEvalArgs};
 use crate::filename_convert::{run_filename_convert, FilenameConvertArgs};
 use crate::image_resize::{run_image_resize, ImageResizeArgs};
+use crate::pt_inspect::run_pt_inspect;
+use crate::video_extract::{run_video_extract, VideoExtractArgs};
+use crate::workspace_clean::{run_workspace_clean, WorkspaceCleanArgs};
 
 #[derive(Parser)]
 #[command(
@@ -30,6 +33,12 @@ pub enum Commands {
         output_root: Option<PathBuf>,
         #[arg(long, default_value_t = 8)]
         sample_count: usize,
+        /// Perceptual dHash Hamming distance threshold for near-duplicate / video-frame leak checks (0 disables)
+        #[arg(long, default_value_t = 4)]
+        near_dup_hamming: u32,
+        /// Minimum Laplacian variance sharpness threshold (0 disables blur warnings)
+        #[arg(long, default_value_t = 0.0)]
+        min_sharpness: f64,
     },
 
     /// Multi-threaded SIMD batch image resize (fit / stretch / crop)
@@ -115,6 +124,64 @@ pub enum Commands {
         #[arg(long)]
         base_dir: Option<PathBuf>,
     },
+
+    /// Smart FFmpeg-backed video frame extractor with blur filtering, dHash dedup & collision-free naming
+    VideoExtract {
+        #[arg(short = 'i', long)]
+        input: PathBuf,
+        #[arg(short = 'o', long)]
+        output_dir: Option<PathBuf>,
+        #[arg(long, default_value_t = 8)]
+        every_n: usize,
+        #[arg(long, default_value_t = 0)]
+        start_frame: usize,
+        #[arg(long)]
+        end_frame: Option<usize>,
+        #[arg(long)]
+        recursive: bool,
+        #[arg(long, default_value = ".jpg")]
+        extension: String,
+        #[arg(long, default_value_t = 95)]
+        jpeg_quality: u8,
+        #[arg(long)]
+        overwrite: bool,
+        #[arg(long)]
+        smart: bool,
+        #[arg(long)]
+        dedup_hamming: Option<u32>,
+        #[arg(long)]
+        min_sharpness: Option<f64>,
+        #[arg(long, default_value = "auto")]
+        naming: String,
+        #[arg(long)]
+        prefix: Option<String>,
+    },
+
+    /// Sub-5ms static PyTorch .pt checkpoint pickle module inspector
+    PtInspect {
+        #[arg(long)]
+        weights: PathBuf,
+        #[arg(long)]
+        search_root: Vec<PathBuf>,
+    },
+
+    /// Read-only workspace junk & duplicate weight auditor (pass --apply to delete/hardlink)
+    WorkspaceClean {
+        #[arg(long)]
+        root: PathBuf,
+        #[arg(long)]
+        output_root: Option<PathBuf>,
+        #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
+        clean_temps: bool,
+        #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
+        clean_run_venvs: bool,
+        #[arg(long, default_value_t = false, action = clap::ArgAction::Set)]
+        clean_redundant_zips: bool,
+        #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
+        hardlink_weights: bool,
+        #[arg(long)]
+        apply: bool,
+    },
 }
 
 pub fn run_cli_from<I, T>(args: I) -> ExitCode
@@ -132,10 +199,14 @@ pub fn execute(command: Commands) -> ExitCode {
             data,
             output_root,
             sample_count,
+            near_dup_hamming,
+            min_sharpness,
         } => match run_dataset_check(&DatasetCheckArgs {
             data,
             output_root,
             sample_count,
+            near_dup_hamming,
+            min_sharpness,
         }) {
             Ok(outcome) => ExitCode::from(outcome.exit_code as u8),
             Err(err) => {
@@ -238,6 +309,76 @@ pub fn execute(command: Commands) -> ExitCode {
             Err(err) => {
                 eprintln!("错误：{err}");
                 ExitCode::from(2)
+            }
+        },
+        Commands::VideoExtract {
+            input,
+            output_dir,
+            every_n,
+            start_frame,
+            end_frame,
+            recursive,
+            extension,
+            jpeg_quality,
+            overwrite,
+            smart,
+            dedup_hamming,
+            min_sharpness,
+            naming,
+            prefix,
+        } => match run_video_extract(&VideoExtractArgs {
+            input,
+            output_dir,
+            every_n,
+            start_frame,
+            end_frame,
+            recursive,
+            extension,
+            jpeg_quality,
+            overwrite,
+            smart,
+            dedup_hamming,
+            min_sharpness,
+            naming,
+            prefix,
+        }) {
+            Ok(_) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("错误：{err}");
+                ExitCode::from(1)
+            }
+        },
+        Commands::PtInspect {
+            weights,
+            search_root,
+        } => match run_pt_inspect(&weights, &search_root) {
+            Ok(_) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("预检失败：{err}");
+                ExitCode::from(1)
+            }
+        },
+        Commands::WorkspaceClean {
+            root,
+            output_root,
+            clean_temps,
+            clean_run_venvs,
+            clean_redundant_zips,
+            hardlink_weights,
+            apply,
+        } => match run_workspace_clean(&WorkspaceCleanArgs {
+            root,
+            output_root,
+            clean_temps,
+            clean_run_venvs,
+            clean_redundant_zips,
+            hardlink_weights,
+            apply,
+        }) {
+            Ok(_) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("错误：{err}");
+                ExitCode::from(1)
             }
         },
     }

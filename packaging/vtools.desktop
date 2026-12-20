@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=vtools 工作台
+Comment=视觉模型诊断、可视化、测速与部署工具箱
+Exec=/opt/vtools/vtools
+Icon=vtools
+Terminal=false
+Categories=Science;
+StartupNotify=true

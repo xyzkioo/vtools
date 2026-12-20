@@ -77,6 +77,7 @@ function Icon({ name, size = 19 }: { name: string; size?: number }) {
     case 'results': return <FolderOpen {...props} />
     case 'history': return <Clock3 {...props} />
     case 'environment': return <ShieldCheck {...props} />
+    case 'workspace_guard': return <HardDrive {...props} />
     default: return <Settings2 {...props} />
   }
 }
@@ -381,6 +382,7 @@ function App() {
   async function start() {
     if (!tool || active(run)) return
     if (page === 'data' && variant === 'filename' && values.apply && !window.confirm('将直接修改文件名。确认继续吗？')) return
+    if (page === 'workspace_guard' && values.apply && !window.confirm('将实际执行清理/硬链接或精简补丁（建议先关闭“实际执行”跑一次只读扫描）。确认继续吗？')) return
     try {
       const payload = await api<{ state: RunState }>('runs', {
         tool_id: page, variant: isUtility ? variant : undefined, config_path: modelTool ? configPath : undefined,
@@ -506,7 +508,7 @@ function App() {
     { label: '工作台', items: [['home', '总览']] },
     { label: '模型工具', items: [['diagnostics', '检测诊断'], ['visualization', '模型可视化'], ['benchmark', '性能测速']] },
     { label: '数据与转换', items: [['dataset_quality', '数据集质量检查'], ['transform', '格式转换'], ['data', '数据工具']] },
-    { label: '记录与设置', items: [['results', '结果查看'], ['history', '任务记录'], ['environment', '环境检查'], ['settings', '设置']] },
+    { label: '记录与设置', items: [['results', '结果查看'], ['history', '任务记录'], ['workspace_guard', '空间与权重管家'], ['environment', '环境检查'], ['settings', '设置']] },
   ]
   const pageTitle = page === 'home' ? '工作台' : page === 'results' ? '结果查看' : page === 'history' ? '任务记录' : page === 'settings' ? '设置' : tool?.title || '工作台'
   const moduleMap = (configData.modules || {}) as Record<string, boolean>

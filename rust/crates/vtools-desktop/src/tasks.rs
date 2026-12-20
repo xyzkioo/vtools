@@ -20,7 +20,7 @@ use crate::catalog::{
     default_config_for_tool, default_entry_for_tool, find_variant, tool_modules, MODEL_SUFFIXES,
 };
 use crate::config::load_config;
-use crate::env_discover::build_tool_environment;
+use crate::env_discover::build_tool_environment_with_extra;
 use crate::state::{visible_run_name, AppPaths, HistoryRecord};
 
 #[cfg(windows)]
@@ -57,6 +57,8 @@ struct PlannedCommand {
     config: Option<String>,
     use_python_env: bool,
     display_prefix: &'static str,
+    extra_pythonpaths: Vec<PathBuf>,
+    preflight_notes: Vec<String>,
 }
 
 struct TaskInner {
@@ -410,17 +412,39 @@ impl TaskManager {
                 args.push("--sample-count".to_string());
                 args.push(n.to_string());
             }
+            if let Some(nd_val) = values.get("near_dup_hamming").and_then(val_to_string) {
+                let n: i64 = nd_val
+                    .parse()
+                    .map_err(|_| anyhow!("感知相似帧汉明距离阈值必须是整数"))?;
+                if n < 0 {
+                    return Err(anyhow!("感知相似帧汉明距离阈值不能为负数"));
+                }
+                args.push("--near-dup-hamming".to_string());
+                args.push(n.to_string());
+            }
+            if let Some(ms_val) = values.get("min_sharpness").and_then(val_to_string) {
+                let f: f64 = ms_val
+                    .parse()
+                    .map_err(|_| anyhow!("模糊检测清晰度阈值必须是数字"))?;
+                if f < 0.0 {
+                    return Err(anyhow!("模糊检测清晰度阈值不能为负数"));
+                }
+                args.push("--min-sharpness".to_string());
+                args.push(f.to_string());
+            }
             return Ok(PlannedCommand {
                 executable: self_exe,
                 args,
                 config: None,
                 use_python_env: false,
                 display_prefix: "[Rust 内置引擎] ",
+                extra_pythonpaths: Vec::new(),
+                preflight_notes: Vec::new(),
             });
         }
 
-        // 2. Variant tools (`data` and `transform`)
-        if matches!(tool_id, "data" | "transform") {
+        // 2. Variant tools (`data`, `transform`, and `workspace_guard`)
+        if matches!(tool_id, "data" | "transform" | "workspace_guard") {
             let variant_id = request
                 .get("variant")
                 .and_then(|v| v.as_str())
@@ -428,7 +452,12 @@ impl TaskManager {
             let variant =
                 find_variant(tool_id, variant_id).ok_or_else(|| anyhow!("请选择有效的工具类型"))?;
 
-            let is_native_rust = tool_id == "data" && matches!(variant_id, "resize" | "filename");
+            let has_ffmpeg = tool_id == "data"
+                && variant_id == "video"
+                && vtools_core::video_extract::find_ffmpeg().is_some();
+            let is_native_rust = (tool_id == "data" && matches!(variant_id, "resize" | "filename"))
+                || has_ffmpeg
+                || (tool_id == "workspace_guard" && matches!(variant_id, "clean" | "pt_inspect"));
             let mut args: Vec<String> = if is_native_rust {
                 vec!["--run-core".to_string(), variant.cli_tool.to_string()]
             } else {
@@ -451,12 +480,24 @@ impl TaskManager {
                         if b == Some(false) {
                             args.push("--no-norm".to_string());
                         }
-                    } else if field.key == "apply" {
+                    } else if field.key == "optimize_dfl" {
+                        if b == Some(false) {
+                            args.push("--no-optimize-dfl".to_string());
+                        }
+                    } else if field.key == "apply" && tool_id == "data" {
                         if b == Some(true) {
                             args.push("--apply".to_string());
                             args.push("--yes".to_string());
                         } else {
                             args.push("--dry-run".to_string());
+                        }
+                    } else if matches!(
+                        field.key,
+                        "clean_temps" | "clean_run_venvs" | "clean_redundant_zips" | "hardlink_weights"
+                    ) {
+                        if let Some(flag_val) = b {
+                            args.push(field.flag.to_string());
+                            args.push(if flag_val { "true" } else { "false" }.to_string());
                         }
                     } else if b == Some(true) {
                         args.push(field.flag.to_string());
@@ -478,7 +519,7 @@ impl TaskManager {
                     if variant_id == "kmodel" && matches!(field.key, "onnx" | "kmodel") {
                         check_writable_output(&self.paths, &resolved, field.label)?;
                     }
-                    if matches!(field.key, "output" | "plan") {
+                    if matches!(field.key, "output" | "plan" | "output_root") {
                         check_writable_output(&self.paths, &resolved, field.label)?;
                     }
                     val_str = resolved.to_string_lossy().to_string();
@@ -494,6 +535,10 @@ impl TaskManager {
                     .unwrap_or(false);
                 args.push(if rec { "--recursive" } else { "--no-recursive" }.to_string());
             }
+            if variant_id == "video" {
+                args.push("--naming".to_string());
+                args.push("auto".to_string());
+            }
 
             if is_native_rust {
                 return Ok(PlannedCommand {
@@ -502,18 +547,20 @@ impl TaskManager {
                     config: None,
                     use_python_env: false,
                     display_prefix: "[Rust 内置引擎] ",
+                    extra_pythonpaths: Vec::new(),
+                    preflight_notes: Vec::new(),
                 });
             }
 
             if self.paths.is_packaged
-                && variant_id == "kmodel"
+                && matches!(variant_id, "kmodel" | "k230_studio")
                 && !args.iter().any(|a| a == "--output-dir")
             {
                 let parent = self
                     .paths
                     .results_root_path(&settings.results_root)
                     .join("transform")
-                    .join("kmodel");
+                    .join(variant_id);
                 let run_out = parent.join(visible_run_name(&parent));
                 fs::create_dir_all(&run_out)?;
                 args.push("--output-dir".to_string());
@@ -522,12 +569,39 @@ impl TaskManager {
 
             let py = self.resolve_external_python(request, &settings.python_executable)?;
             self.verify_script_exists(&args[0])?;
+
+            let mut extra_pythonpaths = Vec::new();
+            let mut preflight_notes = Vec::new();
+            if tool_id == "transform" && matches!(variant_id, "kmodel" | "k230_studio") {
+                let weight_raw = values
+                    .get("pt")
+                    .or_else(|| values.get("input"))
+                    .and_then(val_to_string);
+                if let Some(wr) = weight_raw {
+                    let wp = self.paths.project_path(&wr);
+                    if matches!(
+                        wp.extension().and_then(|e| e.to_str()).map(|s| s.to_ascii_lowercase()).as_deref(),
+                        Some("pt" | "pth")
+                    ) {
+                        let (ep, pn) = self.preflight_weight_and_packages(&py, &wp, &[])?;
+                        extra_pythonpaths.extend(ep);
+                        preflight_notes.extend(pn);
+                    }
+                }
+                if variant_id == "kmodel" {
+                    let (_, pn) = self.preflight_required_packages(&py, &["nncase"], &extra_pythonpaths)?;
+                    preflight_notes.extend(pn);
+                }
+            }
+
             return Ok(PlannedCommand {
                 executable: py,
                 args,
                 config: None,
                 use_python_env: true,
                 display_prefix: "",
+                extra_pythonpaths,
+                preflight_notes,
             });
         }
 
@@ -575,6 +649,8 @@ impl TaskManager {
                 config: None,
                 use_python_env: true,
                 display_prefix: "",
+                extra_pythonpaths: Vec::new(),
+                preflight_notes: Vec::new(),
             });
         }
 
@@ -739,6 +815,8 @@ impl TaskManager {
                         config: Some(loaded.path),
                         use_python_env: false,
                         display_prefix: "[Rust 内置引擎] ",
+                        extra_pythonpaths: Vec::new(),
+                        preflight_notes: Vec::new(),
                     });
                 }
             }
@@ -849,13 +927,123 @@ impl TaskManager {
         let py = self.resolve_external_python(request, &settings.python_executable)?;
         self.verify_script_exists(&args[0])?;
 
+        // 0.5s preflight: inspect `.pt`/`.pth` custom modules & required optional backends
+        let mut extra_pythonpaths = Vec::new();
+        let mut preflight_notes = Vec::new();
+        let mut required_pkgs: Vec<&str> = Vec::new();
+        if tool_id == "benchmark"
+            && (backend == "tensorrt"
+                || edits_map.get("speed.tensorrt_call").and_then(|v| v.as_bool()) == Some(true))
+        {
+            required_pkgs.push("tensorrt");
+        }
+        if let Some(res) = values.get("resource").and_then(val_to_string) {
+            let wp = self.paths.project_path(&res);
+            let ext = wp
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|s| s.to_ascii_lowercase());
+            if matches!(ext.as_deref(), Some("pt" | "pth")) && wp.is_file() {
+                let (ep, pn) = self.preflight_weight_and_packages(&py, &wp, &required_pkgs)?;
+                extra_pythonpaths.extend(ep);
+                preflight_notes.extend(pn);
+            } else if !required_pkgs.is_empty() {
+                let (_, pn) = self.preflight_required_packages(&py, &required_pkgs, &extra_pythonpaths)?;
+                preflight_notes.extend(pn);
+            }
+        } else if !required_pkgs.is_empty() {
+            let (_, pn) = self.preflight_required_packages(&py, &required_pkgs, &extra_pythonpaths)?;
+            preflight_notes.extend(pn);
+        }
+
         Ok(PlannedCommand {
             executable: py,
             args,
             config: Some(loaded.path),
             use_python_env: true,
             display_prefix: "",
+            extra_pythonpaths,
+            preflight_notes,
         })
+    }
+
+    fn preflight_weight_and_packages(
+        &self,
+        py: &Path,
+        weights: &Path,
+        required_pkgs: &[&str],
+    ) -> Result<(Vec<PathBuf>, Vec<String>)> {
+        let mut extra_paths = Vec::new();
+        let mut notes = Vec::new();
+        let mut check_mods: Vec<String> = required_pkgs.iter().map(|s| (*s).to_string()).collect();
+
+        if let Ok(report) =
+            vtools_core::pt_inspect::inspect_pt_file(weights, &[self.paths.root_dir.clone()])
+        {
+            for (mod_name, dir_str) in &report.resolved_module_dirs {
+                let dir_path = PathBuf::from(dir_str);
+                if !extra_paths.contains(&dir_path) {
+                    extra_paths.push(dir_path);
+                }
+                notes.push(format!(
+                    "[预检] 检测到权重引用自定义模块 {mod_name}，已自动挂载：{dir_str}"
+                ));
+            }
+            for missing_mod in &report.unresolved_modules {
+                if !check_mods.contains(missing_mod) {
+                    check_mods.push(missing_mod.clone());
+                }
+            }
+        }
+
+        if !check_mods.is_empty() {
+            let refs: Vec<&str> = check_mods.iter().map(String::as_str).collect();
+            let (_, more) = self.preflight_required_packages(py, &refs, &extra_paths)?;
+            notes.extend(more);
+        }
+        Ok((extra_paths, notes))
+    }
+
+    fn preflight_required_packages(
+        &self,
+        py: &Path,
+        modules: &[&str],
+        extra_pythonpaths: &[PathBuf],
+    ) -> Result<(Vec<PathBuf>, Vec<String>)> {
+        if modules.is_empty() {
+            return Ok((Vec::new(), Vec::new()));
+        }
+        let mods_json = serde_json::to_string(modules).unwrap_or_else(|_| "[]".to_string());
+        let probe = format!(
+            "import importlib.util, json; mods={mods_json}; print(json.dumps([m for m in mods if importlib.util.find_spec(m) is None]))"
+        );
+        let mut cmd = Command::new(py);
+        cmd.args(["-c", &probe])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        cmd.env_clear();
+        for (k, v) in build_tool_environment_with_extra(py, &self.paths.root_dir, extra_pythonpaths) {
+            cmd.env(k, v);
+        }
+        #[cfg(windows)]
+        cmd.creation_flags(CREATE_NO_WINDOW);
+
+        if let Ok(output) = cmd.output() {
+            if output.status.success() {
+                let text = String::from_utf8_lossy(&output.stdout);
+                if let Ok(missing) = serde_json::from_str::<Vec<String>>(text.trim()) {
+                    if !missing.is_empty() {
+                        return Err(anyhow!(
+                            "前置预检拦截：当前 Python 环境缺少必需模块 [{}]。请先安装依赖或挂载自定义模块目录（解释器：{}）",
+                            missing.join(", "),
+                            py.display()
+                        ));
+                    }
+                }
+            }
+        }
+        Ok((Vec::new(), Vec::new()))
     }
 
     fn resolve_external_python(&self, request: &Value, default_py: &str) -> Result<PathBuf> {
@@ -890,12 +1078,19 @@ impl TaskManager {
             &planned.args,
             planned.display_prefix,
         );
-        self.emit("log", Value::String(format!("{cmd_display}\n")));
+        let mut header = String::new();
+        for note in &planned.preflight_notes {
+            header.push_str(note);
+            header.push('\n');
+        }
+        header.push_str(&cmd_display);
+        header.push('\n');
+        self.emit("log", Value::String(header.clone()));
 
         let mut exit_code: i32 = 127;
         let run_result: Result<i32> = (|| {
             fs::create_dir_all(&log_dir)?;
-            fs::write(&log_file, format!("{cmd_display}\n"))?;
+            fs::write(&log_file, &header)?;
 
             let (mut reader, writer) = std::io::pipe()?;
             let writer_err = writer.try_clone()?;
@@ -909,7 +1104,11 @@ impl TaskManager {
 
             if planned.use_python_env {
                 cmd.env_clear();
-                for (k, v) in build_tool_environment(&planned.executable, &self.paths.root_dir) {
+                for (k, v) in build_tool_environment_with_extra(
+                    &planned.executable,
+                    &self.paths.root_dir,
+                    &planned.extra_pythonpaths,
+                ) {
                     cmd.env(k, v);
                 }
             }
