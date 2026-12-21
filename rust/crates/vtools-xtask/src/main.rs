@@ -407,6 +407,21 @@ fn normalize_unix_modes(stage: &Path) -> Result<()> {
     Ok(())
 }
 
+fn render_deb_control(version: &str, target_arch: &str) -> String {
+    format!(
+        "Package: vtools\n\
+Version: {version}\n\
+Architecture: {target_arch}\n\
+Maintainer: xyzkioo\n\
+Section: science\n\
+Priority: optional\n\
+Depends: libwebkit2gtk-4.1-0, libgtk-3-0t64 | libgtk-3-0\n\
+Description: Visual model workbench\n\
+{indent}Lightweight native Rust workbench for model diagnostics, visualization, benchmarks, and conversion.\n",
+        indent = " ",
+    )
+}
+
 fn cmd_deb(arch: Option<String>, bundle_dir: Option<PathBuf>) -> Result<()> {
     #[cfg(not(unix))]
     {
@@ -486,17 +501,7 @@ fn cmd_deb(arch: Option<String>, bundle_dir: Option<PathBuf>) -> Result<()> {
 
         let debian = stage.join("DEBIAN");
         fs::create_dir_all(&debian)?;
-        let control = format!(
-            "Package: vtools\n\
-Version: {version}\n\
-Architecture: {target_arch}\n\
-Maintainer: xyzkioo\n\
-Section: science\n\
-Priority: optional\n\
-Depends: libwebkit2gtk-4.1-0, libgtk-3-0t64 | libgtk-3-0\n\
-Description: Visual model workbench\n\
- Lightweight native Rust workbench for model diagnostics, visualization, benchmarks, and conversion.\n"
-        );
+        let control = render_deb_control(&version, &target_arch);
         fs::write(debian.join("control"), control)?;
         normalize_unix_modes(&stage)?;
 
@@ -572,5 +577,18 @@ mod tests {
             text,
             "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  vtools-0.6.0-windows-x64-setup.exe\n"
         );
+    }
+
+    #[test]
+    fn deb_control_indents_extended_description() {
+        let control = render_deb_control("0.6.0", "amd64");
+        let lines: Vec<&str> = control.lines().collect();
+        assert_eq!(lines[7], "Description: Visual model workbench");
+        assert!(
+            lines[8].starts_with(" Lightweight "),
+            "unexpected line 9: {:?}",
+            lines[8]
+        );
+        assert!(control.ends_with('\n'));
     }
 }
