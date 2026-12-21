@@ -13,13 +13,6 @@ python python/cli.py env-check --help
 python python/cli.py env-check --source ../ultralytics-ezcn
 ```
 
-此外，对本地 Ultralytics Fork 做纯净精简（关闭默认自动联网 `pip install`、遥测回调与中文缺字警告）可使用：
-
-```bash
-python python/cli.py slim-ultralytics --repo ../ultralytics-ezcn          # 只读预演
-python python/cli.py slim-ultralytics --repo ../ultralytics-ezcn --apply  # 备份并写入
-```
-
 ## 输入与功能
 
 默认检查目标 Python 中已安装的包，报告实际版本，不要求本地 Fork、固定 Ultralytics 版本或 YOLO26。Python 3.10、3.11、3.12 等版本使用同一套检查规则，依赖能否导入和所选模型能否运行决定结果。

@@ -565,7 +565,7 @@ mod tests {
         assert!(should_skip_python_entry(Path::new("runtime/__pycache__/a.cpython-310.pyc")));
         assert!(should_skip_python_entry(Path::new("foo.pyo")));
         assert!(should_skip_python_entry(Path::new(".pytest_cache/v/cache")));
-        assert!(!should_skip_python_entry(Path::new("transform/k230_studio.py")));
+        assert!(!should_skip_python_entry(Path::new("transform/py2kmodel.py")));
         assert!(!should_skip_python_entry(Path::new("diagnostics/config/config.yaml")));
     }
 

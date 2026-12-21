@@ -96,7 +96,7 @@ def letterbox(img, target_size=640, color=FILL_COLOR):
     return canvas
 
 # ================== 步骤1：导出 + 简化 ONNX ==================
-def export_onnx(pt_path, onnx_path, target_size=TARGET_SIZE, rebuild=False, optimize_dfl=True):
+def export_onnx(pt_path, onnx_path, target_size=TARGET_SIZE, rebuild=False):
     YOLO = load_yolo(pt_path)
     onnx = require_module("onnx")
     onnxsim = require_module("onnxsim")
@@ -146,14 +146,6 @@ def export_onnx(pt_path, onnx_path, target_size=TARGET_SIZE, rebuild=False, opti
             os.fsync(handle.fileno())
         staged_output.replace(target)
     print(f"✅ ONNX 已简化: {onnx_path}")
-    if optimize_dfl:
-        try:
-            from transform.k230_studio import audit_and_optimize_onnx
-            report = audit_and_optimize_onnx(target, output_onnx=target, optimize_dfl=True, input_size=target_size)
-            if report.get("dfl_rewritten"):
-                print(f"✅ 已自动将 DFL Softmax 改写至尾轴（axis={report.get('dfl_original_softmax_axis')} -> -1）以适配 K230 KPU")
-        except Exception as exc:
-            print(f"[警告] DFL 尾轴自动改写跳过：{exc}")
 
 # ================== 步骤2：量化生成 kmodel ==================
 def quantize(onnx_path, kmodel_path, calib_dir=CALIB_DIR, target_size=TARGET_SIZE, calib_samples=CALIB_SAMPLES, rebuild=False):
@@ -253,8 +245,7 @@ if __name__ == "__main__":
     parser.add_argument("--size", type=int, default=TARGET_SIZE, help="输入边长")
     parser.add_argument("--samples", type=int, default=CALIB_SAMPLES, help="校准图片数量")
     parser.add_argument("--rebuild", action="store_true", help="覆盖已有 ONNX / kmodel")
-    parser.add_argument("--no-optimize-dfl", action="store_true", help="禁用自动将 DFL Softmax 改写至尾轴")
     args = parser.parse_args()
     onnx_path, kmodel_path = output_paths(args.pt, args.output_dir)
-    export_onnx(args.pt, onnx_path, args.size, args.rebuild, optimize_dfl=not args.no_optimize_dfl)
+    export_onnx(args.pt, onnx_path, args.size, args.rebuild)
     quantize(onnx_path, kmodel_path, args.calib_dir, args.size, args.samples, args.rebuild)

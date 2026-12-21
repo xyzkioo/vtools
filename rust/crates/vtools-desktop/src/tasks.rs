@@ -480,10 +480,6 @@ impl TaskManager {
                         if b == Some(false) {
                             args.push("--no-norm".to_string());
                         }
-                    } else if field.key == "optimize_dfl" {
-                        if b == Some(false) {
-                            args.push("--no-optimize-dfl".to_string());
-                        }
                     } else if field.key == "apply" && tool_id == "data" {
                         if b == Some(true) {
                             args.push("--apply".to_string());
@@ -553,7 +549,7 @@ impl TaskManager {
             }
 
             if self.paths.is_packaged
-                && matches!(variant_id, "kmodel" | "k230_studio")
+                && variant_id == "kmodel"
                 && !args.iter().any(|a| a == "--output-dir")
             {
                 let parent = self
@@ -572,11 +568,8 @@ impl TaskManager {
 
             let mut extra_pythonpaths = Vec::new();
             let mut preflight_notes = Vec::new();
-            if tool_id == "transform" && matches!(variant_id, "kmodel" | "k230_studio") {
-                let weight_raw = values
-                    .get("pt")
-                    .or_else(|| values.get("input"))
-                    .and_then(val_to_string);
+            if tool_id == "transform" && variant_id == "kmodel" {
+                let weight_raw = values.get("pt").and_then(val_to_string);
                 if let Some(wr) = weight_raw {
                     let wp = self.paths.project_path(&wr);
                     if matches!(

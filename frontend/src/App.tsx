@@ -382,7 +382,7 @@ function App() {
   async function start() {
     if (!tool || active(run)) return
     if (page === 'data' && variant === 'filename' && values.apply && !window.confirm('将直接修改文件名。确认继续吗？')) return
-    if (page === 'workspace_guard' && values.apply && !window.confirm('将实际执行清理/硬链接或精简补丁（建议先关闭“实际执行”跑一次只读扫描）。确认继续吗？')) return
+    if (page === 'workspace_guard' && values.apply && !window.confirm('将实际执行清理或重复权重硬链接（建议先关闭“实际执行”跑一次只读扫描）。确认继续吗？')) return
     try {
       const payload = await api<{ state: RunState }>('runs', {
         tool_id: page, variant: isUtility ? variant : undefined, config_path: modelTool ? configPath : undefined,

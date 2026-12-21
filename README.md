@@ -13,7 +13,7 @@
 - **指标掉了，但不知道错在哪**：只有一个冷冰冰的总分，分不清到底是漏检、错分类、框偏了、NMS 没压住重复框，还是好框在检测头某一步被提前筛掉了。
 - **魔改模型和环境容易打架**：带自定义层（比如 `extra_modules`）的 `.pt` 权重换个目录就 `ModuleNotFoundError`；旧版 Ultralytics 还会悄悄联网 `pip install`，一不小心就把本地 CUDA 版 PyTorch 给冲掉了。
 - **测速口径对不上**：不同脚本有的测纯前向、有的含预处理和 NMS，FPS 差出一大截；转完 ONNX / TensorRT 后精度有没有悄悄漂移也没底。
-- **端侧部署踩算子黑盒**：往 CanMV K230 编 `.kmodel` 时，YOLO DFL 头的非末维 `Softmax` 会退回 CPU（StackVM），帧率暴跌却找不到卡在哪一段。
+- **端侧转换不够省心**：往 CanMV K230 部署 `.kmodel` 需要串联 PyTorch → ONNX 简化 → INT8 量化校准 → 与 ONNX 对齐验证。
 
 **`vtools`** 就是为了专治这些问题做的：它用 **Rust 原生桌面壳 + 多线程加速核心**（复用系统 Edge WebView2 / WebKitGTK，安装包仅 **~7 MB**）把高频离线工具做到装完即跑，深度学习推理和转换则直接挂载你现有的 Conda / `uv` 环境与自定义 Ultralytics Fork——**不重复造训练轮子，也不折腾你的环境**。
 
@@ -54,8 +54,8 @@ flowchart LR
     B --> C["模型训练\n(Ultralytics / 自定义 Fork)"]
     C --> D["2. 误差拆解与网络透视\n(diagnostics / visualization)"]
     D --> E["3. 同口径测速与一致性\n(pytorch / tensorrt / consistency)"]
-    E --> F["4. K230 编译与真机测速\n(k230-studio)"]
-    G["5. 权重预检 / 纯净护盾 / 空间消重\n(pt-inspect / slim-ultralytics / workspace-clean)"] -.-> C
+    E --> F["4. K230 转换与模拟器校验\n(py2kmodel / kmodel-validate)"]
+    G["5. 权重预检 / 运行时护盾 / 空间消重\n(pt-inspect / workspace-clean)"] -.-> C
     G -.-> D
     G -.-> E
 ```
@@ -98,13 +98,12 @@ flowchart LR
 - **严格区分计时边界（`pytorch` / `tensorrt` / `benchmark-all`）**：分开记录 `model_call`（纯张量前向）与 `adapter_pipeline`（含读图、预处理、推理与 NMS 的完整流程），输出中位数、P90、FPS、参数量和峰值显存增量 CSV。
 - **跨后端输出对比（`consistency`）**：用同一组输入校验 PyTorch 与 ONNX / TensorRT 的张量误差和检测框匹配度，避免半精度或引擎重建后精度悄悄漂移。
 
-### 4. CanMV K230 端侧部署闭环（`k230-studio`）：专治算子退回 CPU 掉帧
-- **ONNX KPU 亲和度预检与 DFL 自动改写**：自动定位 YOLO DFL 头在非末维做 `Softmax` 导致的 KPU 不亲和问题，等价改写为 **`Softmax(axis=-1) + MatMul`** 并跑 ONNX Runtime 数值一致性校验（`py2kmodel` 默认开启）。
-- **`.kmodel` v7 静态段审计**：不用上板就能拆开 `.kmodel` 二进制结构，直接算出 **KPU 硬件加速与 StackVM（CPU 软回退）的字节占比**。
-- **串口分块直传与真机测速**：传入 `--port COMx` 自动推送模型到 CanMV K230，分开测出固定张量纯 KPU 极限帧率和实时摄像头全链路分阶段耗时（P50 / P90），并给出瓶颈建议。
+### 4. CanMV K230 模型转换与校验（`py2kmodel` / `kmodel-validate`）
+- **一键转 `.kmodel`（`py2kmodel`）**：从 PyTorch 权重导出并简化 ONNX，再执行 nncase INT8 PTQ 量化校准输出 `.kmodel`。
+- **主机端输出一致性校验（`kmodel-validate`）**：逐张对比 ONNX Runtime 与 K230 模拟器 `.kmodel` 的输出数值偏差，尽早发现量化异常或预处理不一致。
 
 ### 5. 魔改 YOLO 环境护盾与工作区减负
-- **独立 Ultralytics Fork 发现与纯净护盾（`slim-ultralytics`）**：支持通过 YAML `project.ultralytics_repo`、环境变量 `VTOOLS_ULTRALYTICS_REPO` 或同级目录自动发现自定义 Fork（如 [`ultralytics-ezcn`](https://github.com/xyzkioo/ultralytics-ezcn)）。运行时自动关闭静默 `pip install`、屏蔽第三方云端遥测回调并补齐本地中文字体回退（告别混淆矩阵缺字刷屏）；也能对本地 Fork 执行带自动备份的一键源码精简。
+- **独立 Ultralytics Fork 发现与运行时护盾**：支持通过 YAML `project.ultralytics_repo`、环境变量 `VTOOLS_ULTRALYTICS_REPO` 或同级目录自动发现自定义 Fork（如 [`ultralytics-ezcn`](https://github.com/xyzkioo/ultralytics-ezcn)）。运行时自动关闭静默 `pip install`、屏蔽第三方云端遥测并补齐本地中文字体回退（告别混淆矩阵缺字刷屏）。
 - **`.pt` 权重自定义模块秒级预检（`pt-inspect`）**：纯 Rust 静态扫描 Pickle 依赖模块，在拉起 Python 前自动定位并挂载自定义模块路径（如 `extra_modules`），缺失依赖直接拦截报错，省得等半天再 `ModuleNotFoundError`。
 - **工作区清理与权重硬链接消重（`workspace-clean`）**：默认只读扫描孤立临时目录、误塞进 `runs/` 的虚拟环境和重复 `.pt` 权重；加 `--apply` 后用同卷硬链接把多份相同权重合并成一份物理存储，不影响任何实验路径读取。
 
@@ -148,13 +147,12 @@ python python/cli.py diagnostics --config python/diagnostics/config/config.yaml
 python python/cli.py visualization --config python/visualization/config/config.yaml
 python python/cli.py benchmark-all --config python/benchmark/config.yaml
 
-# K230 预检、DFL 尾轴改写、kmodel 审计与串口真机测速
-python python/cli.py k230-studio --input best.pt --audit-only
-python python/cli.py k230-studio --input best.kmodel --port COM7
+# K230 .kmodel 转换与模拟器校验
+python python/cli.py py2kmodel --pt best.pt --calib-dir calib_imgs/
+python python/cli.py kmodel-validate --onnx best.onnx --kmodel best.kmodel --image test.jpg --size 320
 
-# NDJSON 数据集转 YOLO / 本地 Ultralytics Fork 纯净精简预演
+# NDJSON 数据集转 YOLO
 python python/cli.py ndjson-to-yolo --input dataset.ndjson --output out_dataset
-python python/cli.py slim-ultralytics --repo /path/to/ultralytics-ezcn
 ```
 
 ---

@@ -17,9 +17,7 @@
   video-extract   视频按间隔抽帧
   ndjson-to-yolo  Ultralytics NDJSON 数据集转 YOLO
   py2kmodel       PyTorch 权重转 ONNX 与 K230 .kmodel
-  k230-studio     K230 ONNX KPU 预检、DFL 尾轴改写、kmodel 审计与串口真机测速
   kmodel-validate ONNX 与 K230 .kmodel 输出数值校验
-  slim-ultralytics Ultralytics Fork 纯净精简（去除自动联网装包与遥测）
 """
 
 from __future__ import annotations
@@ -54,9 +52,7 @@ TOOLS: dict[str, tuple[str, Path | None, bool]] = {
     "video-extract": ("video.frame_extractor", None, False),
     "ndjson-to-yolo": ("transform.ndjson_to_yolo", None, False),
     "py2kmodel": ("transform.py2kmodel", None, False),
-    "k230-studio": ("transform.k230_studio", None, False),
     "kmodel-validate": ("transform.PY2KM_validate", None, False),
-    "slim-ultralytics": ("transform.slim_ultralytics", None, False),
 }
 
 
@@ -75,9 +71,7 @@ def _print_help() -> None:
         "video-extract",
         "ndjson-to-yolo",
         "py2kmodel",
-        "k230-studio",
         "kmodel-validate",
-        "slim-ultralytics",
     ):
         print(f"  {name}")
     print("\n查看具体工具参数: python python/cli.py <tool> --help")

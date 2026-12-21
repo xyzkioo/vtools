@@ -1,8 +1,7 @@
-"""Tests for Ultralytics pure-mode runtime guard and Fork purifier."""
+"""Tests for Ultralytics pure-mode runtime guard."""
 
 import os
 import sys
-import tempfile
 import types
 import unittest
 from pathlib import Path
@@ -18,7 +17,6 @@ from runtime.ultralytics_pure import (
     patch_matplotlib_module,
     patch_ultralytics_checks,
 )
-from transform.slim_ultralytics import audit_or_slim_repo
 
 
 class UltralyticsPureTests(unittest.TestCase):
@@ -46,35 +44,6 @@ class UltralyticsPureTests(unittest.TestCase):
         patch_matplotlib_module(fake_mpl)
         self.assertIn("Microsoft YaHei", fake_mpl.rcParams["font.sans-serif"])
         self.assertFalse(fake_mpl.rcParams["axes.unicode_minus"])
-
-    def test_slim_ultralytics_dry_run_and_apply_with_backup(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            repo = Path(tmp) / "ultralytics-fork"
-            (repo / "ultralytics" / "utils" / "callbacks").mkdir(parents=True)
-            (repo / "ultralytics" / "__init__.py").write_text("", encoding="utf-8")
-            checks = repo / "ultralytics" / "utils" / "checks.py"
-            checks.write_text(
-                "import os\n"
-                "AUTOINSTALL = str(os.getenv('YOLO_AUTOINSTALL', 'true')).lower() == 'true'\n"
-                "def check_requirements(reqs, install: bool = True):\n"
-                "    return install\n",
-                encoding="utf-8",
-            )
-            plotting = repo / "ultralytics" / "utils" / "plotting.py"
-            plotting.write_text("import matplotlib\n", encoding="utf-8")
-
-            dry = audit_or_slim_repo(repo, apply=False)
-            self.assertEqual(len(dry["findings"]), 2)
-            self.assertIn("install: bool = True", checks.read_text(encoding="utf-8"))
-
-            applied = audit_or_slim_repo(repo, apply=True)
-            self.assertEqual(len(applied["applied_files"]), 2)
-            self.assertIn("install: bool = False", checks.read_text(encoding="utf-8"))
-            self.assertTrue((repo / ".vtools-slim-backup" / "ultralytics" / "utils" / "checks.py").is_file())
-
-            # Idempotent re-scan
-            rescan = audit_or_slim_repo(repo, apply=False)
-            self.assertEqual(len(rescan["findings"]), 0)
 
 
 if __name__ == "__main__":

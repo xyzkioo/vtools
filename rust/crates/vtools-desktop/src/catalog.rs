@@ -43,22 +43,6 @@ pub const TRANSFORM_VARIANTS: &[VariantSpec] = &[
         ],
     },
     VariantSpec {
-        id: "k230_studio",
-        title: "K230 编译与真机调优",
-        cli_tool: "k230-studio",
-        fields: &[
-            VariantFieldSpec { key: "input", label: "输入模型（.pt/.onnx/.kmodel）", kind: "file", flag: "--input", required: true },
-            VariantFieldSpec { key: "output", label: "输出目录", kind: "dir", flag: "--output-dir", required: false },
-            VariantFieldSpec { key: "calib", label: "校准图片目录", kind: "dir", flag: "--calib-dir", required: false },
-            VariantFieldSpec { key: "size", label: "输入尺寸", kind: "number", flag: "--size", required: false },
-            VariantFieldSpec { key: "samples", label: "校准样本数", kind: "number", flag: "--samples", required: false },
-            VariantFieldSpec { key: "port", label: "真机串口（可选，如 COM7 或 auto）", kind: "text", flag: "--port", required: false },
-            VariantFieldSpec { key: "optimize_dfl", label: "自动改写 DFL 尾轴加速", kind: "bool", flag: "--optimize-dfl", required: false },
-            VariantFieldSpec { key: "audit_only", label: "仅审计/改写不量化", kind: "bool", flag: "--audit-only", required: false },
-            VariantFieldSpec { key: "no_camera", label: "真机仅测纯 KPU（不开摄像头）", kind: "bool", flag: "--no-camera", required: false },
-        ],
-    },
-    VariantSpec {
         id: "validate",
         title: "ONNX / kmodel 校验",
         cli_tool: "kmodel-validate",
@@ -150,15 +134,6 @@ pub const GUARD_VARIANTS: &[VariantSpec] = &[
         fields: &[
             VariantFieldSpec { key: "weights", label: "PyTorch 权重（.pt/.pth）", kind: "file", flag: "--weights", required: true },
             VariantFieldSpec { key: "search_root", label: "附加模块搜索目录（可选）", kind: "dir", flag: "--search-root", required: false },
-        ],
-    },
-    VariantSpec {
-        id: "slim_fork",
-        title: "Ultralytics Fork 纯净精简",
-        cli_tool: "slim-ultralytics",
-        fields: &[
-            VariantFieldSpec { key: "repo", label: "Ultralytics Fork 目录", kind: "dir", flag: "--repo", required: true },
-            VariantFieldSpec { key: "apply", label: "实际写入精简补丁（自动备份）", kind: "bool", flag: "--apply", required: false },
         ],
     },
 ];
@@ -349,8 +324,7 @@ pub fn public_catalog() -> Value {
             "variants": {
                 "ndjson": variant_json(&TRANSFORM_VARIANTS[0], json!({})),
                 "kmodel": variant_json(&TRANSFORM_VARIANTS[1], json!({"size": "320", "samples": "200"})),
-                "k230_studio": variant_json(&TRANSFORM_VARIANTS[2], json!({"size": "320", "samples": "64", "optimize_dfl": true, "audit_only": false, "no_camera": false})),
-                "validate": variant_json(&TRANSFORM_VARIANTS[3], json!({"size": "320", "normalize": true}))
+                "validate": variant_json(&TRANSFORM_VARIANTS[2], json!({"size": "320", "normalize": true}))
             }
         },
         "data": {
@@ -407,11 +381,10 @@ pub fn public_catalog() -> Value {
         "workspace_guard": {
             "title": "空间与权重管家",
             "group": "system",
-            "description": "工作区垃圾/重复权重硬链接消重、PyTorch 权重自定义模块秒级预检、Ultralytics Fork 纯净精简。",
+            "description": "工作区垃圾/重复权重硬链接消重、PyTorch 权重自定义模块秒级预检。",
             "variants": {
                 "clean": variant_json(&GUARD_VARIANTS[0], json!({"clean_temps": true, "clean_run_venvs": true, "clean_redundant_zips": false, "hardlink_weights": true, "apply": false})),
-                "pt_inspect": variant_json(&GUARD_VARIANTS[1], json!({})),
-                "slim_fork": variant_json(&GUARD_VARIANTS[2], json!({"apply": false}))
+                "pt_inspect": variant_json(&GUARD_VARIANTS[1], json!({}))
             }
         },
         "environment": {

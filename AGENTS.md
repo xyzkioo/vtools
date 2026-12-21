@@ -40,8 +40,7 @@ Ultralytics Fork 是同级独立仓库，不属于 `vtools` 的源码提交范�
 | 检测诊断 | `python python/cli.py diagnostics` | `python/diagnostics/config/config.yaml` |
 | 模型可视化 | `python python/cli.py visualization` | `python/visualization/config/config.yaml` |
 | 性能测速与一致性 | `python python/cli.py <pytorch\|tensorrt\|consistency\|benchmark-all\|checkpoint>` | `python/benchmark/config.yaml` |
-| 数据与 K230 转换 | `python python/cli.py <ndjson-to-yolo\|py2kmodel\|k230-studio\|kmodel-validate\|video-extract>` | — |
-| Ultralytics 纯净精简 | `python python/cli.py slim-ultralytics` | 默认只读预演 |
+| 数据与 K230 转换 | `python python/cli.py <ndjson-to-yolo\|py2kmodel\|kmodel-validate\|video-extract>` | — |
 | 环境检验 | `python python/cli.py env-check` | — |
 
 ## 验证命令
