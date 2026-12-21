@@ -134,7 +134,19 @@ def dispatch(tool: str, forwarded_args: list[str]) -> int:
         sys.argv = old_argv
 
 
+def _ensure_utf8_stdio() -> None:
+    """Force UTF-8 console streams so Chinese --help/errors never crash on CP1252 Windows."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
 def main(argv: list[str] | None = None) -> int:
+    _ensure_utf8_stdio()
     raw = list(sys.argv[1:] if argv is None else argv)
     if not raw or raw[0] in {"-h", "--help"}:
         _print_help()
