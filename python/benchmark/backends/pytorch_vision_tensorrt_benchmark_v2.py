@@ -33,32 +33,36 @@ import sys
 from pathlib import Path
 from typing import Any, Optional
 
-import torch
-
 if __package__ in {None, ""}:
     _PYTHON_ROOT = Path(__file__).resolve().parents[2]
     if str(_PYTHON_ROOT) not in sys.path:
         sys.path.insert(0, str(_PYTHON_ROOT))
 
-from benchmark.core.vision_benchmark_common import (
-    BenchmarkConfig,
-    InputBundle,
-    ModelSpec,
-    cleanup_model,
-    create_adapter,
-    dtype_for_precision,
-    flatten_tensors,
-    normalize_precision,
-    resolve_device,
-    statistics,
-    synchronize,
-)
-from benchmark.core.vision_benchmark_config import apply_python_paths, get_model_entries, load_config
-from benchmark.core.vision_checkpoint_inspector import inspect_entries
-from benchmark.core.vision_run_manager import prepare_run_directory, resolve_cli_path
-from benchmark.backends.tensorrt_engine_builder import build_engine_from_onnx
-from benchmark.core.build_metadata import collect_build_metadata, compare_build_request, read_build_metadata, write_build_metadata
 from benchmark.core.module_selection import resolve_speed_modules
+
+_RUNTIME_IMPORT_ERROR: ImportError | None = None
+try:
+    import torch
+    from benchmark.core.vision_benchmark_common import (
+        BenchmarkConfig,
+        InputBundle,
+        ModelSpec,
+        cleanup_model,
+        create_adapter,
+        dtype_for_precision,
+        flatten_tensors,
+        normalize_precision,
+        resolve_device,
+        statistics,
+        synchronize,
+    )
+    from benchmark.core.vision_benchmark_config import apply_python_paths, get_model_entries, load_config
+    from benchmark.core.vision_checkpoint_inspector import inspect_entries
+    from benchmark.core.vision_run_manager import prepare_run_directory, resolve_cli_path
+    from benchmark.backends.tensorrt_engine_builder import build_engine_from_onnx
+    from benchmark.core.build_metadata import collect_build_metadata, compare_build_request, read_build_metadata, write_build_metadata
+except ImportError as exc:
+    _RUNTIME_IMPORT_ERROR = exc
 
 
 def parse_input_size(value: str) -> tuple[int, int]:
@@ -295,24 +299,24 @@ class TensorRTRunner:
         return tuple(outputs)
 
 
-@torch.inference_mode()
 def benchmark_trt(runner: TensorRTRunner, inputs: InputBundle, warmup: int, repeats: int) -> dict[str, Any]:
-    for _ in range(warmup):
-        output = runner.run(inputs)
-        del output
-    synchronize(runner.device)
-
-    events: list[tuple[torch.cuda.Event, torch.cuda.Event]] = []
-    with torch.cuda.device(runner.device):
-        for _ in range(repeats):
-            start = torch.cuda.Event(enable_timing=True)
-            end = torch.cuda.Event(enable_timing=True)
-            start.record()
+    with torch.inference_mode():
+        for _ in range(warmup):
             output = runner.run(inputs)
-            end.record()
-            events.append((start, end))
             del output
-    synchronize(runner.device)
+        synchronize(runner.device)
+
+        events: list[tuple[torch.cuda.Event, torch.cuda.Event]] = []
+        with torch.cuda.device(runner.device):
+            for _ in range(repeats):
+                start = torch.cuda.Event(enable_timing=True)
+                end = torch.cuda.Event(enable_timing=True)
+                start.record()
+                output = runner.run(inputs)
+                end.record()
+                events.append((start, end))
+                del output
+        synchronize(runner.device)
     times = [float(start.elapsed_time(end)) for start, end in events]
     result = statistics(times)
     result.update({"batch": inputs.batch_size, "params": None, "peak_delta_mb": None, "output_count": None})
@@ -404,6 +408,8 @@ def main() -> list[dict[str, Any]]:
     if args.list_modules:
         print("\n".join(owned_modules))
         return []
+    if _RUNTIME_IMPORT_ERROR is not None:
+        raise _RUNTIME_IMPORT_ERROR
     explicit = {
         item.strip() for value in (args.only or []) + (args.enable or [])
         for item in value.split(',') if item.strip()

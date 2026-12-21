@@ -32,27 +32,31 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-import torch
-
 if __package__ in {None, ""}:
     _PYTHON_ROOT = Path(__file__).resolve().parents[2]
     if str(_PYTHON_ROOT) not in sys.path:
         sys.path.insert(0, str(_PYTHON_ROOT))
 
-from benchmark.core.vision_benchmark_common import (
-    BenchmarkConfig,
-    ModelSpec,
-    benchmark_forward,
-    benchmark_pipeline,
-    cleanup_model,
-    create_adapter,
-    normalize_precision,
-    resolve_device,
-)
-from benchmark.core.vision_benchmark_config import apply_python_paths, get_model_entries, load_config
-from benchmark.core.vision_checkpoint_inspector import inspect_entries
-from benchmark.core.vision_run_manager import prepare_run_directory, resolve_cli_path
 from benchmark.core.module_selection import SPEED_MODULES, resolve_speed_modules
+
+_RUNTIME_IMPORT_ERROR: ImportError | None = None
+try:
+    import torch
+    from benchmark.core.vision_benchmark_common import (
+        BenchmarkConfig,
+        ModelSpec,
+        benchmark_forward,
+        benchmark_pipeline,
+        cleanup_model,
+        create_adapter,
+        normalize_precision,
+        resolve_device,
+    )
+    from benchmark.core.vision_benchmark_config import apply_python_paths, get_model_entries, load_config
+    from benchmark.core.vision_checkpoint_inspector import inspect_entries
+    from benchmark.core.vision_run_manager import prepare_run_directory, resolve_cli_path
+except ImportError as exc:
+    _RUNTIME_IMPORT_ERROR = exc
 
 
 def parse_input_size(value: str) -> tuple[int, int]:
@@ -253,6 +257,8 @@ def main() -> list[dict[str, Any]]:
     if args.list_modules:
         print("\n".join(SPEED_MODULES))
         return []
+    if _RUNTIME_IMPORT_ERROR is not None:
+        raise _RUNTIME_IMPORT_ERROR
     config_file = load_config(args.config)
     run_dir = prepare_run_directory(config_file, args.run_dir)
     apply_python_paths(config_file, args.model)

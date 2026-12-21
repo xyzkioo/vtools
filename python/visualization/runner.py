@@ -14,23 +14,27 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from runtime.module_selection import resolve_module_selection
-from visualization.adapters.ultralytics import UltralyticsAdapter
-from visualization.core.capture import ActivationCapture, compute_cam, render_features
-from visualization.core.common import (
-    append_html_index,
-    blend_map,
-    colorize,
-    image_output_name,
-    list_images,
-    load_config,
-    next_run_dir,
-    safe_name,
-    validate_source,
-    write_csv,
-    write_json,
-    write_image,
-    write_runtime_state,
-)
+_RUNTIME_IMPORT_ERROR: ImportError | None = None
+try:
+    from visualization.adapters.ultralytics import UltralyticsAdapter
+    from visualization.core.capture import ActivationCapture, compute_cam, render_features
+    from visualization.core.common import (
+        append_html_index,
+        blend_map,
+        colorize,
+        image_output_name,
+        list_images,
+        load_config,
+        next_run_dir,
+        safe_name,
+        validate_source,
+        write_csv,
+        write_json,
+        write_image,
+        write_runtime_state,
+    )
+except ImportError as exc:
+    _RUNTIME_IMPORT_ERROR = exc
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -378,6 +382,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.list_modules:
         print("visualization.features\nvisualization.cam\nvisualization.stage_trace")
         return 0
+    if _RUNTIME_IMPORT_ERROR is not None:
+        raise _RUNTIME_IMPORT_ERROR
     config = load_config(args.config, allow_missing_source=True)
     _set_cli_overrides(config, args)
     validate_source(config)
