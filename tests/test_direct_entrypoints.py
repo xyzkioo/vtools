@@ -1,4 +1,4 @@
-"""Direct script launches must find the repository's shared runtime."""
+"""Unified python/cli.py entrypoints must start cleanly without PYTHONPATH."""
 
 import os
 import subprocess
@@ -8,25 +8,33 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
+CLI = ROOT / "python" / "cli.py"
 
 
 class DirectEntrypointTests(unittest.TestCase):
-    def test_public_scripts_start_without_pythonpath(self):
+    def test_unified_cli_tools_start_without_pythonpath(self):
         environment = os.environ.copy()
         environment.pop("PYTHONPATH", None)
         cases = (
-            ("model_diagnostics/run_model_diagnostics.py", "--list-modules"),
-            ("model_visualization/run_visualization.py", "--list-modules"),
-            ("speed_test/benchmark_pytorch.py", "--list-modules"),
-            ("speed_test/benchmark_tensorrt.py", "--list-modules"),
-            ("speed_test/run_all.py", "--list-modules"),
-            ("transform_tools/ndjson_to_yolo.py", "--help"),
+            ("diagnostics", "--list-modules"),
+            ("visualization", "--list-modules"),
+            ("pytorch", "--list-modules"),
+            ("tensorrt", "--list-modules"),
+            ("benchmark-all", "--list-modules"),
+            ("ndjson-to-yolo", "--help"),
+            ("env-check", "--help"),
+            ("video-extract", "--help"),
         )
-        for script, option in cases:
-            with self.subTest(script=script):
+        for tool, option in cases:
+            with self.subTest(tool=tool):
                 result = subprocess.run(
-                    [sys.executable, str(ROOT / script), option],
-                    cwd=ROOT, env=environment, text=True, capture_output=True,
+                    [sys.executable, str(CLI), tool, option],
+                    cwd=ROOT,
+                    env=environment,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    capture_output=True,
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
 

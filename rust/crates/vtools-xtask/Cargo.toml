@@ -1,0 +1,18 @@
+[package]
+name = "vtools-xtask"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Cross-platform build, version sync, bundle, installer, and deb packaging helper for vtools"
+
+[[bin]]
+name = "vtools-xtask"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+regex = "1"
+serde_json = "1"
+sha2 = "0.10"
+walkdir = "2"

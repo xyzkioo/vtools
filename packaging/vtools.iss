@@ -1,7 +1,7 @@
-; vtools Windows 安装包脚本（Inno Setup 6）。
-; 不要直接编译本文件：入口是 packaging/build_windows_installer.py，
-; 它会先补齐图标、把路径与版本作为 /D 宏传入，再用 ISCC 生成安装包。
-; 前置条件：packaging/build_desktop.py 已生成 dist/vtools/ 目录包。
+; vtools Windows 安装包脚本（Inno Setup 6，Rust 原生轻量架构）。
+; 不要直接编译本文件：入口是 `cargo xtask installer`，
+; 它会传入 /DAppVersion、/DSourceDir、/DOutputDir、/DIconFile，并生成 .sha256 旁证文件。
+; 前置条件：`cargo xtask bundle` 已生成 dist/vtools/ 目录包。
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -16,7 +16,7 @@
 #endif
 
 #ifndef IconFile
-  #define IconFile "vtools.ico"
+  #define IconFile "..\rust\crates\vtools-desktop\assets\vtools.ico"
 #endif
 
 #define AppName "vtools 工作台"
@@ -38,8 +38,8 @@ VersionInfoDescription={#AppName} 安装程序
 VersionInfoProductName={#AppName}
 VersionInfoProductVersion={#AppVersion}
 VersionInfoCompany=xyzkioo
-DefaultDirName={autopf}\vtools
-; 升级也显示安装目录，便于从受限目录改回默认用户目录。
+DefaultDirName={localappdata}\Programs\vtools
+; 升级也显示安装目录，便于从受限目录改回普通用户目录。
 DisableDirPage=no
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
@@ -68,14 +68,13 @@ Name: "chinesesimplified"; MessagesFile: "{#ChineseIsl}"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
-[Files]
-; 目录包必须整体安装，_internal/ 里的运行库和工具源码不能只复制 exe。
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#IconFile}"; DestDir: "{app}"; DestName: "vtools.ico"; Flags: ignoreversion
-
 [InstallDelete]
-; Only remove legacy tool sources from the application bundle on upgrade.
-Type: filesandordirs; Name: "{app}\_internal\tool-sources\model_compression"
+; 从 0.5.x 旧版 PyInstaller 包升级时自动清理冗余文件，保留 user-data\。
+Type: filesandordirs; Name: "{app}\_internal"
+Type: files; Name: "{app}\vtools-worker.exe"
+
+[Files]
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\vtools.ico"
@@ -172,7 +171,6 @@ begin
   if StateDir = '' then StateDir := ExpandConstant('{app}\user-data');
   try
     Log('正在准备并运行真实页面安装验收。');
-    // Extract the same resources before changing application files or shortcuts.
     ExtractTemporaryFiles('{app}\*');
     StagingDir := ExpandConstant('{tmp}') + '\{app}';
     if not SetEnvironmentVariable('VTOOLS_USER_DATA', StateDir) then begin
@@ -180,7 +178,7 @@ begin
       Exit;
     end;
     try
-      if not Exec(StagingDir + '\vtools-worker.exe', '--install-check',
+      if not Exec(StagingDir + '\vtools.exe', '--install-check',
         StagingDir, SW_HIDE, ewWaitUntilTerminated, Code) then
         Result := '无法启动桌面组件验收，安装尚未开始。'
       else if Code <> 0 then

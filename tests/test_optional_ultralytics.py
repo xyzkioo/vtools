@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from vtools_runtime.ultralytics import add_repo_to_path, find_repo
+from runtime.ultralytics import add_repo_to_path, find_repo
 
 
 class OptionalUltralyticsDiscoveryTests(unittest.TestCase):

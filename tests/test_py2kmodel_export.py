@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from transform_tools.py2kmodel import export_onnx, load_yolo, output_paths
+from transform.py2kmodel import export_onnx, load_yolo, output_paths
 
 
 class ExportOnnxTests(unittest.TestCase):
@@ -19,10 +19,10 @@ class ExportOnnxTests(unittest.TestCase):
             fork_package = root / "ultralytics-ezcn" / "ultralytics"
             fork_package.mkdir(parents=True)
             (fork_package / "__init__.py").write_text("class YOLO: pass\n", encoding="utf-8")
-            script = project / "transform_tools" / "py2kmodel.py"
+            script = project / "python" / "transform" / "py2kmodel.py"
             script.parent.mkdir(parents=True)
             script.touch()
-            with patch("transform_tools.py2kmodel.__file__", str(script)), patch.dict("sys.modules", {"ultralytics": None}):
+            with patch("transform.py2kmodel.__file__", str(script)), patch.dict("sys.modules", {"ultralytics": None}):
                 # A None cache entry deliberately simulates a previous failed import.
                 import sys
                 sys.modules.pop("ultralytics", None)

@@ -1,0 +1,30 @@
+[package]
+name = "vtools-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "High-performance multi-threaded Rust offline core for vtools (dataset audit, detection evaluation, SIMD image resize, dataset rename)"
+
+[lib]
+name = "vtools_core"
+path = "src/lib.rs"
+
+[[bin]]
+name = "vtools-core"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+chrono = "0.4"
+clap = { version = "4", features = ["derive"] }
+csv = "1"
+fast_image_resize = { version = "6", features = ["image"] }
+flate2 = "1.1"
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
+rayon = "1.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+sha2 = "0.10"
+tempfile = "3"
+walkdir = "2"

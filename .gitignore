@@ -1,19 +1,31 @@
+# Python caches & virtual environments
 __pycache__/
 *.py[cod]
-*.bak
-*.tmp
-*.lock
+.venv/
+.venv-*/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+
+# IDE & editor local state
+.idea/
+.vscode/
+
+# Frontend build deps
+frontend/node_modules/
+
+# Rust build artifacts
+rust/target/
+!rust/Cargo.lock
+*.exe
+
+# Local runtime outputs, logs, and weights
 .vtools_ui/
-.venv-build/
-vtools_ui/webapp/frontend/node_modules/
-/build/
+runs/
+runs-profile/
+outputs/
+logs/
+weights/
+build/
 /dist/
-**/runs/
-**/runs-profile/
-**/outputs/
-**/results/
-**/reports/
-**/store/
+pip-*/

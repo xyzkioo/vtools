@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 import torch
-from model_visualization.adapters.ultralytics import UltralyticsAdapter
+from visualization.adapters.ultralytics import UltralyticsAdapter
 
 
 class Head(torch.nn.Module):

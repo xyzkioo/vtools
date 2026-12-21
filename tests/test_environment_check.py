@@ -9,15 +9,15 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from env_test import check_install
-from env_test.check_install import Reporter, run_dependency_check
+import env_check as check_install
+from env_check import Reporter, run_dependency_check
 
 
 class DependencyCheckTests(unittest.TestCase):
     def test_uv_check_targets_selected_interpreter(self):
         reporter = Reporter()
-        with patch("env_test.check_install.shutil.which", return_value="/tools/uv"), \
-                patch("env_test.check_install.subprocess.run", return_value=subprocess.CompletedProcess([], 0, "", "")) as check:
+        with patch("env_check.shutil.which", return_value="/tools/uv"), \
+                patch("env_check.subprocess.run", return_value=subprocess.CompletedProcess([], 0, "", "")) as check:
             run_dependency_check(reporter, strict=True)
         self.assertEqual(check.call_args.args[0], ["/tools/uv", "pip", "check", "--python", sys.executable])
         self.assertEqual(reporter.events[-1].status, "PASS")
@@ -27,8 +27,8 @@ class DependencyCheckTests(unittest.TestCase):
             for error in (OSError("missing tool"), subprocess.TimeoutExpired("pip", 120)):
                 with self.subTest(strict=strict, error=error):
                     reporter = Reporter()
-                    with patch("env_test.check_install.shutil.which", return_value=None), \
-                            patch("env_test.check_install.subprocess.run", side_effect=error):
+                    with patch("env_check.shutil.which", return_value=None), \
+                            patch("env_check.subprocess.run", side_effect=error):
                         run_dependency_check(reporter, strict=strict)
                     self.assertEqual(reporter.events[-1].status, status)
 

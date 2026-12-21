@@ -2,11 +2,34 @@
 
 ## 当前版本
 
-- 当前版本：`0.5.12`
-- 更新批次：`2026.11.19`
-- 功能标识：`split-model-compression`
-- 版本性质：拆分模型压缩工具
+- 当前版本：`0.6.0`
+- 更新批次：`2026.12.20`
+- 功能标识：`rust-workbench-and-closed-loop-tools`
+- 版本性质：Rust 三层架构打包发布与四大效率闭环上线
 - 适用仓库：`xyzkioo/vtools`
+
+### v0.6.0
+
+- **打包与自动发布 (`cargo xtask` + GitHub Actions)**：新增 `rust/crates/vtools-xtask`（`sync-version` / `bundle` / `installer` / `deb`）、新架构 `packaging/vtools.iss`（升级自动清理旧 PyInstaller `_internal/` 并保留 `user-data/`）与双平台 CI/Release 工作流 `.github/workflows/ci-and-release.yml`。
+- **视频智能抽帧与数据集感知泄漏检查 (`vtools-core`)**：新增 `perceptual.rs`（dHash 64 位感知哈希 + Laplacian 清晰度方差）与 `video-extract`（FFmpeg 流式窗口最清晰帧挑选、相似帧去重、防撞名合并与 `ingest_manifest.json`），`dataset-check` 新增跨划分视觉相似帧泄漏（`split_leak_near_duplicate`）与模糊预警（`blurry_image`）；Python `video/frame_extractor.py` 同步支持同名参数。
+- **空间与权重管家 & 运行时纯净护盾**：新增 `workspace-clean`（只读预演默认，扫描临时目录/残片、混入 `runs/` 的虚拟环境、重复 zip，并支持 NTFS/POSIX 同卷权重硬链接消重）、`pt-inspect`（纯 Rust 秒级扫描 `.pt` pickle 自定义模块并在运行前自动挂载/拦截缺失依赖），以及 `runtime/ultralytics_pure.py`（默认注入离线防自动 `pip install` 环境变量、拦截旧版 Fork 自动联网装包并补充本地中文字体回退）。
+
+### v0.5.15
+
+- 修复桌面任务状态和历史记录的写入顺序，避免不同任务的日志混在一起。
+- 修复设备 `0` 的解析、测速模块调度和诊断命令行的相对路径。诊断关闭全部模块时直接跳过。
+- 修复 Windows 文件名仅大小写变化时的改名，以及视频未成功提取任何帧时的退出状态。
+
+### v0.5.14
+
+- 安装包下载显示字节数、百分比和重试次数，下载后显示校验及安装阶段。
+- 下载失去进展时限次重连。服务器支持 Range 时从断点继续，安装前校验完整大小及 SHA-256。
+
+### v0.5.13
+
+- 改名预览只将 CSV 清单写入新文件。YOLO 改名检查遗留标签冲突，避免无标签图片继承旧标注。
+- 检测诊断采用显式指定的 canonical 坐标格式，修正 COCO crowd 误报、零 IoU 阈值崩溃和跨图片预测 ID 冲突。
+- 诊断与测速共享适配器输入类型，打包时随工具源码一同分发。
 
 ### v0.5.12
 

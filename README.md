@@ -1,223 +1,215 @@
 # vtools
 
-> 面向视觉模型开发者的实验、诊断、测速与部署工具箱。
+[![Release](https://img.shields.io/github/v/release/xyzkioo/vtools?label=release)](https://github.com/xyzkioo/vtools/releases/latest)
+[![CI & Dual-Platform Release](https://github.com/xyzkioo/vtools/actions/workflows/ci-and-release.yml/badge.svg)](https://github.com/xyzkioo/vtools/actions/workflows/ci-and-release.yml)
+![Platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20Ubuntu%20amd64-blue)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-`vtools` 把模型开发中常见的“模型能不能跑、错在哪里、到底快不快、能不能部署”组织成一套可复查的工作流。它提供统一的桌面工作台，也保留 YAML 和命令行入口，适合个人实验、模型迭代和边缘设备部署前验证。
+> 把视觉模型开发里最耗时间的「数据体检 → 误差拆解 → 速度对比 → 端侧落地」串成一套清爽、可复查的工作台。
+
+训练一个 YOLO 模型本身只需要一行 `train.py`，真正拖慢进度的往往是训练之外的脏活累活：
+
+- **数据集看起来很大，其实藏着雷**：视频抽帧混进大量运动模糊帧，或者同一段视频的相邻帧被拆进 `train` 和 `val`，导致验证集 `mAP` 虚高、一上实机就掉链子。
+- **指标掉了，但不知道错在哪**：只有一个冷冰冰的总分，分不清到底是漏检、错分类、框偏了、NMS 没压住重复框，还是好框在检测头某一步被提前筛掉了。
+- **魔改模型和环境容易打架**：带自定义层（比如 `extra_modules`）的 `.pt` 权重换个目录就 `ModuleNotFoundError`；旧版 Ultralytics 还会悄悄联网 `pip install`，一不小心就把本地 CUDA 版 PyTorch 给冲掉了。
+- **测速口径对不上**：不同脚本有的测纯前向、有的含预处理和 NMS，FPS 差出一大截；转完 ONNX / TensorRT 后精度有没有悄悄漂移也没底。
+- **端侧转换不够省心**：往 CanMV K230 部署 `.kmodel` 需要串联 PyTorch → ONNX 简化 → INT8 量化校准 → 与 ONNX 对齐验证。
+
+**`vtools`** 就是为了专治这些问题做的：它用 **Rust 原生桌面壳 + 多线程加速核心**（复用系统 Edge WebView2 / WebKitGTK，安装包仅 **~7 MB**）把高频离线工具做到装完即跑，深度学习推理和转换则直接挂载你现有的 Conda / `uv` 环境与自定义 Ultralytics Fork——**不重复造训练轮子，也不折腾你的环境**。
 
 <p align="center">
   <img src="docs/images/vtools-main.png" width="920" alt="vtools 桌面工作台主界面">
 </p>
 
-## 界面预览
+## 界面一览
 
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/images/diagnostics.png" alt="检测诊断界面"><br>
-      <strong>检测诊断</strong>
+      <img src="docs/images/diagnostics.png" alt="检测误差诊断界面"><br>
+      <strong>检测误差诊断</strong>
     </td>
     <td width="50%" align="center">
-      <img src="docs/images/visualization.png" alt="模型可视化界面"><br>
-      <strong>模型可视化</strong>
+      <img src="docs/images/visualization.png" alt="特征与 CAM 可视化界面"><br>
+      <strong>特征 / CAM / 检测头追踪</strong>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/images/pytorch-benchmark.png" alt="PyTorch 性能测速界面"><br>
-      <strong>PyTorch 性能测速</strong>
+      <img src="docs/images/pytorch-benchmark.png" alt="PyTorch 与 TensorRT 测速界面"><br>
+      <strong>固定口径性能测速</strong>
     </td>
     <td width="50%" align="center">
       <img src="docs/images/results-preview.png" alt="运行结果预览界面"><br>
-      <strong>结果预览</strong>
+      <strong>运行记录与报告预览</strong>
     </td>
   </tr>
 </table>
 
-## 它解决什么问题
+## 工作流闭环
 
-- **看清模型为什么错**：定位漏检、错分类、定位偏差、重复框和背景误检，并保留逐图、逐目标和差图证据。
-- **看清模型在哪一层出问题**：观察指定层特征、CAM，以及检测头从 raw candidate 到最终框的筛选过程。
-- **用一致口径比较速度**：分别测量 PyTorch、TensorRT 的调用边界、显存和输出一致性，减少“测出来但无法复现”的情况。
-- **把实验结果留下来**：每次运行自动保存有效配置、日志、报告和模型产物，方便回溯和对比。
-- **连接训练代码和部署工具**：支持 Ultralytics 模型、独立 Ultralytics Fork、ONNX、TensorRT 和 K230 转换流程。
+```mermaid
+flowchart LR
+    A["原始视频与标注"] --> B["1. 数据入库与防泄漏\n(video-extract / dataset-check)"]
+    B --> C["模型训练\n(Ultralytics / 自定义 Fork)"]
+    C --> D["2. 误差拆解与网络透视\n(diagnostics / visualization)"]
+    D --> E["3. 同口径测速与一致性\n(pytorch / tensorrt / consistency)"]
+    E --> F["4. K230 转换与模拟器校验\n(py2kmodel / kmodel-validate)"]
+    G["5. 权重预检 / 运行时护盾 / 空间消重\n(pt-inspect / workspace-clean)"] -.-> C
+    G -.-> D
+    G -.-> E
+```
 
-## 功能一览
+---
 
-| 模块 | 用途 |
+## 30 秒快速上手
+
+### 方式一：直接装桌面版（推荐）
+
+前往 [GitHub Releases](https://github.com/xyzkioo/vtools/releases/latest) 下载对应系统的安装包：
+
+- **Windows x64**：双击 `vtools-*-windows-x64-setup.exe`（约 7.1 MB）安装。支持应用内检查更新与断点续传，覆盖升级会自动保留 `user-data/` 中的配置与运行记录。
+- **Ubuntu / Debian amd64**：下载 `.deb` 后执行：
+  ```bash
+  sudo apt install ./vtools_*_amd64.deb
+  ```
+
+### 开箱能跑什么？什么时候才需要 Python？
+
+| 运行方式 | 涵盖工具 | 依赖要求 |
+| --- | --- | --- |
+| **内置直跑（Rust 多线程核心）** | 数据集质量与相似帧泄漏体检、图片 SIMD 批量缩放、防环安全改名（同步 YOLO / COCO）、已有预测文件的误差评估、`.pt` 权重自定义模块秒级预检、工作区清理与重复权重硬链接消重、智能视频抽帧（需本机有 FFmpeg） | **零 Python 依赖**，装完即用 |
+| **挂载外部 Python 环境** | 加载权重推理诊断与差图渲染、特征图 / Grad-CAM / 检测头追踪、PyTorch / TensorRT 测速与一致性对比、NDJSON 数据集转换、nncase 编译 `.kmodel` 与串口测速 | 在工作台顶部或「设置」里选中你现有的 Conda / `uv` / venv `python` 即可，**只调用、不改动你的环境** |
+
+---
+
+## 它具体能帮你做什么？
+
+### 1. 数据准备与训练前体检：把模糊帧和“假高分”拦在训练前
+- **智能视频抽帧（`video-extract --smart`）**：按时间窗口用拉普拉斯方差挑最清晰的一帧，自动过滤运动模糊画面，并用 64 位 `dHash` 跳过静止重复帧；多视频合并时自动防撞名，并生成 `ingest_manifest.json` 方便溯源。
+- **数据集质量与跨划分泄漏检查（`dataset-check`）**：多线程单次扫完坏图、纯色图、越界/非法 YOLO 标签和 SHA-256 字节重复，同时用感知哈希抓出“同一段视频前后两帧分别进了 `train` 和 `val`/`test`”的视觉近似泄漏（`split_leak_near_duplicate`）。
+- **SIMD 批量缩放与防环改名（`image-resize` / `filename-convert`）**：支持 `fit` / `stretch` / `crop` 与 EXIF 方向校正；两阶段原子改名自动同步 YOLO 标签和 COCO JSON，并支持 `--dry-run` 预演。
+
+### 2. 误差诊断与网络透视：不只看 mAP，看清“错在哪、死在哪一层”
+- **互斥误差归因（`diagnostics` / `diagnose-eval`）**：把所有错误严格拆成 **漏检、错分类、定位偏差、重复框、背景误检** 五类，附带置信度工作点扫描、重叠框分析、逐图差图渲染和可交互 HTML 报告。既能直接跑权重，也能喂已有预测 JSON 或自定义 Adapter。
+- **层级激活与检测头追踪（`visualization`）**：看任意指定层的特征图、针对具体候选框或最终框生成 Grad-CAM / LayerCAM，并追踪检测头 **raw candidates → top-k → NMS final** 的留存过程。
+
+### 3. 同口径测速与跨后端一致性：选型和写论文有据可查
+- **严格区分计时边界（`pytorch` / `tensorrt` / `benchmark-all`）**：分开记录 `model_call`（纯张量前向）与 `adapter_pipeline`（含读图、预处理、推理与 NMS 的完整流程），输出中位数、P90、FPS、参数量和峰值显存增量 CSV。
+- **跨后端输出对比（`consistency`）**：用同一组输入校验 PyTorch 与 ONNX / TensorRT 的张量误差和检测框匹配度，避免半精度或引擎重建后精度悄悄漂移。
+
+### 4. CanMV K230 模型转换与校验（`py2kmodel` / `kmodel-validate`）
+- **一键转 `.kmodel`（`py2kmodel`）**：从 PyTorch 权重导出并简化 ONNX，再执行 nncase INT8 PTQ 量化校准输出 `.kmodel`。
+- **主机端输出一致性校验（`kmodel-validate`）**：逐张对比 ONNX Runtime 与 K230 模拟器 `.kmodel` 的输出数值偏差，尽早发现量化异常或预处理不一致。
+
+### 5. 魔改 YOLO 环境护盾与工作区减负
+- **独立 Ultralytics Fork 发现与运行时护盾**：支持通过 YAML `project.ultralytics_repo`、环境变量 `VTOOLS_ULTRALYTICS_REPO` 或同级目录自动发现自定义 Fork（如 [`ultralytics-ezcn`](https://github.com/xyzkioo/ultralytics-ezcn)）。运行时自动关闭静默 `pip install`、屏蔽第三方云端遥测并补齐本地中文字体回退（告别混淆矩阵缺字刷屏）。
+- **`.pt` 权重自定义模块秒级预检（`pt-inspect`）**：纯 Rust 静态扫描 Pickle 依赖模块，在拉起 Python 前自动定位并挂载自定义模块路径（如 `extra_modules`），缺失依赖直接拦截报错，省得等半天再 `ModuleNotFoundError`。
+- **工作区清理与权重硬链接消重（`workspace-clean`）**：默认只读扫描孤立临时目录、误塞进 `runs/` 的虚拟环境和重复 `.pt` 权重；加 `--apply` 后用同卷硬链接把多份相同权重合并成一份物理存储，不影响任何实验路径读取。
+
+---
+
+## 命令行速查
+
+桌面端背后的所有能力都可以直接脚本化调用。
+
+### Rust 离线核心（`vtools-core`，无需 Python）
+
+```powershell
+# 数据集体检（含坏图、标签、SHA-256 去重、跨划分相似帧泄漏与模糊预警）
+vtools-core dataset-check --data path\to\data.yaml --min-sharpness 60
+
+# 智能视频抽帧（需本机安装 FFmpeg：窗口挑最清晰帧 + dHash 去重 + 防撞名）
+vtools-core video-extract --input raw_videos\ --output-dir frames\ --smart --every-n 8 --dedup-hamming 6
+
+# SIMD 批量缩放 & 防环原子改名预览
+vtools-core image-resize --input imgs\ --width 640 --height 640 --mode fit
+vtools-core filename-convert --dir dataset\ --dataset-format auto --dry-run
+
+# 已有预测文件的检测误差归因
+vtools-core diagnose-eval --gt gt.json --pred pred.json --output runs\diag
+
+# 秒级预检 .pt 权重的自定义模块依赖
+vtools-core pt-inspect --weights weights\best.pt
+
+# 工作区垃圾与重复权重体检（默认只读预演，确认无误再加 --apply）
+vtools-core workspace-clean --root .
+```
+
+### 统一 Python ML 入口（`python python/cli.py`）
+
+```bash
+# 检查实际导入的 Python、PyTorch、CUDA 与 Ultralytics Fork 路径
+python python/cli.py env-check --source /path/to/ultralytics-ezcn
+
+# 检测诊断 / 特征与 CAM 可视化 / 一键测速与一致性
+python python/cli.py diagnostics --config python/diagnostics/config/config.yaml
+python python/cli.py visualization --config python/visualization/config/config.yaml
+python python/cli.py benchmark-all --config python/benchmark/config.yaml
+
+# K230 .kmodel 转换与模拟器校验
+python python/cli.py py2kmodel --pt best.pt --calib-dir calib_imgs/
+python python/cli.py kmodel-validate --onnx best.onnx --kmodel best.kmodel --image test.jpg --size 320
+
+# NDJSON 数据集转 YOLO
+python python/cli.py ndjson-to-yolo --input dataset.ndjson --output out_dataset
+```
+
+---
+
+## 配套生态与定位边界
+
+| 项目 | 分工 |
 | --- | --- |
-| 数据集质量检查 | 独立扫描坏图、标签、尺寸、重复图片和数据划分泄漏，无需加载模型 |
-| 检测诊断 | 加载模型或已有预测，分析漏检、错分类、背景误检、重复框、定位偏差、阈值和重叠 |
-| 模型可视化 | 指定层特征图、Grad-CAM / LayerCAM、检测头阶段追踪 |
-| 性能测速 | PyTorch / TensorRT 固定输入计时、checkpoint 检查、显存统计和跨后端一致性 |
-| 数据与转换 | NDJSON 转 YOLO、模型转 ONNX / K230 `.kmodel`、ONNX 与 `.kmodel` 校验 |
-| 桌面工作台 | 统一配置、运行、日志、历史记录和结果预览；支持 Ubuntu 与 Windows |
+| [Ultralytics](https://github.com/ultralytics/ultralytics) / [`ultralytics-ezcn`](https://github.com/xyzkioo/ultralytics-ezcn) | 常规训练、模型 YAML 定义、基础验证与标准导出 |
+| **`vtools`（本仓库）** | 数据入库与防泄漏、误差归因、网络可视化、同口径测速、K230 部署闭环与环境/空间治理 |
+| [`v_compression`](https://github.com/xyzkioo/v_compression) | 独立的模型压缩工具（结构化剪枝、量化、知识蒸馏实验） |
 
-## 项目定位
+---
 
-`vtools` 是 Ultralytics 生态的配套工具，不重复实现训练、验证、预测和标准导出等基础能力：
-
-- 常规训练、验证指标、预测和标准格式导出优先使用 [Ultralytics](https://github.com/ultralytics/ultralytics) 的原生接口；
-- `vtools` 专注于错误原因分析、候选框和层级追踪、固定边界测速、自定义模型、跨后端对比和 K230 等额外工作；
-- 同名指标必须结合输入尺寸、batch、精度和计时范围一起比较。
-
-模型压缩自 v0.5.12 起由独立的 v_compression 工具提供，见[模型压缩迁移说明](docs/modules/compression.md)。
-
-## 快速开始
-
-### 方式一：使用 Ubuntu `.deb`
-
-从 [Releases](https://github.com/xyzkioo/vtools/releases) 下载对应版本的安装包，然后安装：
-
-```bash
-sudo apt install ./vtools_<版本>_<架构>.deb
-```
-
-`.deb` 内置工作台以及图片缩放、视频抽帧、文件名转换、数据集质量检查和已有预测文件诊断所需的轻量运行依赖，这些功能无需另配 Python 环境。诊断生成预测、模型可视化和测速仍需 PyTorch/Ultralytics 等模型运行库；Linux 安装版首次启动时会优先使用 `~/python-envs/vtools/.venv`，如果没有该环境，可在“设置”中选择已有环境。NDJSON 数据集转换仍调用 Ultralytics，使用外部环境。模型权重、数据集和 GPU 驱动不包含在安装包中。
-
-### 方式二：使用已有的 uv 环境
-
-```bash
-git clone https://github.com/xyzkioo/vtools.git
-cd vtools
-
-VTOOLS_ROOT=/path/to/vtools
-UV_PROJECT=/path/to/python-envs/vtools
-ULTRALYTICS_REPO=/path/to/ultralytics-ezcn
-
-cd "$VTOOLS_ROOT"
-VTOOLS_ULTRALYTICS_REPO="$ULTRALYTICS_REPO" \
-  uv run --project "$UV_PROJECT" --no-sync python -m vtools_ui
-```
-
-`UV_PROJECT` 指向包含 `pyproject.toml` 和 `uv.lock` 的 uv 环境项目目录。先在该目录用 `uv sync --locked`（或项目提供的同步脚本）安装锁定依赖；`--no-sync` 让 vtools 命令复用现有环境，不在启动时改动它。Fork 路径可通过 `VTOOLS_ULTRALYTICS_REPO` 指定。也可以直接使用该 uv 项目提供的 VTools 启动脚本。
-
-如果需要在 vtools 仓库内新建轻量环境，可从仓库根目录运行：
-
-```bash
-uv venv .venv --python 3.10
-source .venv/bin/activate
-uv pip install \
-  -r vtools_ui/requirements.txt \
-  -r model_visualization/requirements.txt \
-  -r model_diagnostics/requirements.txt
-```
-
-以上激活命令适用于 Linux/macOS；Windows PowerShell 使用 `.venv\Scripts\Activate.ps1`。这个依赖集合可启动桌面工作台并运行基础可视化、诊断和数据集检查。模型功能还需要按本机驱动选择合适的 PyTorch/torchvision，并安装 Ultralytics 或本地 Fork。完整步骤见[环境检验向导](env_test/README.md)。
-
-### 第一次检查环境
-
-使用现有 uv 环境时，从仓库根目录运行：
-
-```bash
-uv run --project /path/to/python-envs/vtools --no-sync \
-  python env_test/check_install.py \
-  --source /path/to/ultralytics-ezcn
-```
-
-检查器默认验证当前 Python、PyTorch、Ultralytics 实际导入路径、核心依赖、依赖一致性和 CUDA，不固定包版本，也不要求本地 Fork。指定 `--yaml` 或 `--weights` 后才执行对应模型的构建或预测；未执行模型检查会明确提示。需要检查 ONNX / TensorRT 时增加 `--check-export`；需要验证自己的权重时增加 `--weights /path/to/best.pt`。没有 uv 项目时，激活目标环境后直接运行 `python env_test/check_install.py ...`。
-
-## 接入独立 Ultralytics Fork
-
-Fork 与 vtools 保持为两个并列仓库，不复制进 vtools，也不会被 vtools 强制安装：
-
-```text
-workspace/
-├── vtools/
-└── ultralytics-ezcn/
-```
-
-在 YAML 中指定 Fork：
-
-```yaml
-project:
-  root: ../..
-  ultralytics_repo: ../ultralytics-ezcn
-```
-
-也可以临时使用环境变量：
-
-```bash
-export VTOOLS_ULTRALYTICS_REPO=../ultralytics-ezcn
-```
-
-目录仍叫 `ultralytics-cn` 也可以，只需把路径替换成实际目录。Fork 保持 Python 导入名 `ultralytics`，详细安装和源码说明见 [ultralytics-ezcn](https://github.com/xyzkioo/ultralytics-ezcn)。
-安装版工作台运行检测诊断时，还会从所选数据集 YAML 或权重的工作区查找这些同级目录。
-“数据集质量检查”是独立入口，只扫描图片和标签，不加载模型。
-
-## 常用入口
-
-所有命令默认从 vtools 仓库根目录运行：
-
-```bash
-# 桌面工作台
-python -m vtools_ui
-
-# 检测诊断
-python run_tools.py --tool diagnostics --config model_diagnostics/config/config.yaml
-
-# 模型可视化
-python run_tools.py --tool visualization --config model_visualization/config/config.yaml
-
-# PyTorch / TensorRT 测速
-python run_tools.py --tool pytorch --config speed_test/benchmark_config.yaml
-```
-
-配置文件是模型工具的完整参数来源；命令行和桌面界面只覆盖本次运行需要修改的字段。桌面图形化配置把全部字段按功能分组，可切换到 YAML 原文；字段旁显示简短中文说明，不写入 YAML。分辨率输入 `640,640` 会保存为整数列表 `[640,640]`（高、宽）。
-
-使用具体入口前，可先查看帮助：
-
-```bash
-python model_diagnostics/run_model_diagnostics.py --help
-python model_visualization/run_visualization.py --help
-python speed_test/run_all.py --help
-```
-
-## 结果与复现
-
-每次运行都会创建独立的 `runN` 目录，通常包含：
-
-- `effective_config.json`：本次实际生效的完整配置；
-- `summary.json`：汇总指标、状态和产物索引；
-- `run_info.json`：输入、环境、模块和运行信息；
-- 报告、差图、CSV、HTML 和模型产物。
-
-运行结果、缓存、权重和数据集不属于源码提交内容。工具默认只读取用户输入，生成物写入对应的 `runs/`、`outputs/` 或用户指定目录。
-
-工作台任务可在“任务记录”中重新打开已保存的运行日志。
-
-日志面板可打开完整日志文件或所在目录；Linux 桌面使用系统剪贴板复制日志。
-
-## 项目结构
+## 项目结构与从源码构建
 
 ```text
 vtools/
-├── vtools_ui/             # React + Qt WebEngine 桌面工作台
-├── env_test/              # 环境和源码来源检查
-├── model_diagnostics/     # 检测质量与错误原因分析
-├── model_visualization/   # 特征、CAM 和检测阶段可视化
-├── speed_test/            # PyTorch / TensorRT 测速与一致性
-├── transform_tools/       # 数据、ONNX 和 K230 转换
-├── config/                # 统一入口配置
-└── packaging/             # 桌面包、Windows 安装程序和 Ubuntu `.deb` 构建
+├── frontend/               # React + Vite 界面（构建后直接内嵌进桌面端二进制）
+├── rust/
+│   └── crates/
+│       ├── vtools-core/    # 多线程 SIMD 离线核心
+│       ├── vtools-desktop/ # 原生 WebView2 / WebKitGTK 桌面工作台
+│       └── vtools-xtask/   # 版本同步、目录包组装、Windows 安装包与 Linux .deb 打包
+├── python/                 # 统一调度入口 cli.py 及各 ML 工具模块
+├── packaging/              # Inno Setup 6 脚本与 Linux .desktop 描述
+├── tests/                  # Python 回归测试
+└── docs/                   # 模块说明、勘误方法与界面截图
 ```
 
-独立 Ultralytics Fork 位于 vtools 同级目录，不在上述源码树内。
+```powershell
+# 1. 构建前端（产物自动嵌入 vtools-desktop）
+cd frontend && npm ci && npm run build
 
-## 文档导航
+# 2. 运行测试并构建 Rust 发布产物
+cd ../rust
+cargo test --workspace
+cargo build --release -p vtools-core -p vtools-desktop
 
-| 文档 | 内容 |
-| --- | --- |
-| [模块介绍总览](docs/README.md) | 各模块用途、入口、输入输出与使用边界 |
-| [桌面工作台](vtools_ui/README.md) | UI 启动、桌面包和软件更新 |
-| [环境检验向导](env_test/README.md) | Python、PyTorch、CUDA 和 Ultralytics Fork 配置 |
-| [检测诊断](model_diagnostics/README.md) | 数据集检查、错误类型和诊断报告 |
-| [模型可视化](model_visualization/README.md) | 特征图、CAM 和阶段追踪 |
-| [性能测速](speed_test/README.md) | PyTorch、TensorRT 和一致性检查 |
-| [数据与 K230 转换](transform_tools/REQUIREMENT.md) | NDJSON、ONNX、nncase 和 `.kmodel` |
-| [桌面包构建](packaging/README.md) | PyInstaller、Windows 图形安装包、Ubuntu `.deb` 和 Release 发布 |
+# 3. 打包分发（Windows 需安装 Inno Setup 6；Linux 需安装 dpkg-dev）
+cargo xtask sync-version --version 0.6.0
+cargo xtask bundle
+cargo xtask installer        # Windows：生成 dist/vtools-*-windows-x64-setup.exe + .sha256
+# cargo xtask deb --arch amd64  # Linux：生成 dist/vtools_*_amd64.deb + .sha256
+```
 
-## 许可证
+运行 Python 回归测试：
 
-vtools 使用 [MIT License](LICENSE)。独立的 [ultralytics-ezcn](https://github.com/xyzkioo/ultralytics-ezcn) 仓库遵循其自身的许可证和源码授权声明。
+```bash
+python -m unittest discover -s tests -t . -v
+```
 
-NDJSON 下载：在“格式转换 → NDJSON → YOLO”选择 NDJSON 文件和输出目录即可转换，下载策略由 Ultralytics 内部决定（高并发、单张失败重试 3 次、单张超时 30 秒），官方版与 Fork 都能用。部分图片下载失败时重新点击运行即可续传，已下载的图片自动跳过。运行环境需要能导入 Ultralytics 和 `aiohttp`，详见 [转换工具说明](transform_tools/REQUIREMENT.md)。
+> 推送 `v*` 标签后，[CI & Dual-Platform Release](.github/workflows/ci-and-release.yml) 会自动完成 Ubuntu / Windows 双平台校验、安装包构建与 GitHub Release 发布。
+
+## 延伸阅读
+
+- [模块文档导航](docs/README.md) — 各工具的输入输出、参数说明与使用边界
+- [Rust 工作空间说明](rust/README.md) — `vtools-core` 与 `vtools-desktop` 架构细节
+- [模型勘误方法](docs/模型勘误方法.md) — 系统化定位视觉模型误差的分析思路
+- [版本记录](VERSION.md) · [MIT 许可证](LICENSE)
